@@ -26,6 +26,12 @@ To run the tests, run:
 cabal test
 ```
 
+Formatting:
+
+```bash
+fourmolu -i .
+```
+
 ## Usage example
 
 See the runnable example in:

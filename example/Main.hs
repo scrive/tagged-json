@@ -6,9 +6,8 @@ module Main (main) where
 import Data.Aeson
 import Data.ByteString.Lazy.Char8 qualified as BL8
 import Deriving.TaggedJson
-import GHC.Generics (Generic)
 import ExampleTaggedJson
-
+import GHC.Generics (Generic)
 
 data Command
   = Forward Distance
@@ -17,11 +16,11 @@ data Command
   deriving stock (Eq, Show, Generic)
   deriving (ToJSON, FromJSON) via Tagged "" "command" Command
 
-newtype Distance = MkDistance { distance :: Maybe Int }
+newtype Distance = MkDistance {distance :: Maybe Int}
   deriving stock (Eq, Show, Generic)
   deriving (ToJSON, FromJSON, ToKeyMap) via Untagged "" Distance
 
-data Turn 
+data Turn
   = TurnLeft
   | TurnRight
   | TurnBack

@@ -9,14 +9,14 @@ import Data.Int
 import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
 import Data.OpenApi.Declare
 import Data.Proxy
+import Data.Text (Text)
 import Data.Word
 import Deriving.TaggedJson
 import Deriving.TaggedJson qualified as Tagged
+import GHC.Generics
+import Optics
 import Test.Tasty
 import Test.Tasty.HUnit
-import GHC.Generics
-import Data.Text (Text)
-import Optics
 import TestTaggedJson
 
 allTests :: TestTree
@@ -41,7 +41,7 @@ instance SchemaDetails Unit where
   schemaDescription = Just "Unit type"
   schemaExample = Just MkUnit
   schemaDefault = Just MkUnit
-  schemaCustomize s = s {_schemaDeprecated = Just True}
+  schemaCustomize s = s{_schemaDeprecated = Just True}
 
 data UnitWithTag = MkUnitWithTag
   deriving stock (Eq, Show, Generic)
@@ -304,10 +304,10 @@ toSchemaTests =
 data WithNameModifierOption (bool :: Bool)
 
 instance HasTaggedOptions (WithNameModifierOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = fmap toLower}
+  taggedOptions = defaultTaggedOptions{Tagged.datatypeNameModifier = fmap toLower}
 
 instance HasTaggedOptions (WithNameModifierOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = id}
+  taggedOptions = defaultTaggedOptions{Tagged.datatypeNameModifier = id}
 
 type WithNameModifierTaggedJSON bool = GTaggedJSON (WithNameModifierOption bool)
 
@@ -365,8 +365,8 @@ instance FromJSON CustomData where
   parseJSON = withObject "CustomData" $ \o -> MkCustomData <$> (o .: "v1") <*> (o .: "v2")
 
 instance ToKeyMap CustomData where
-  toSeries MkCustomData {..} = "v1" .= v1 <> "v2" .= v2
-  toPairs MkCustomData {..} = [("v1", toJSON v1), ("v2", toJSON v2)]
+  toSeries MkCustomData{..} = "v1" .= v1 <> "v2" .= v2
+  toPairs MkCustomData{..} = [("v1", toJSON v1), ("v2", toJSON v2)]
 
 instance ToSchema CustomData where
   declareNamedSchema _ = pure $ NamedSchema (Just "CustomData") (mempty & (#description ?~ "CustomData description"))
@@ -378,23 +378,23 @@ testCustomInstances =
     [ toFromJsonTest
     , toSchemaTest
     ]
-  where
-    toSchemaTest :: TestTree
-    toSchemaTest =
-      testCase "ToSchema" $
-        encode (toSchema $ Proxy @CustomInstances)
-          @?= "{\"description\":\"Description for CustomInstances\",\"example\":{\"tag\":\"custom\",\"v1\":10,\"v2\":true},\"oneOf\":[{\"description\":\"CustomData description\",\"properties\":{\"tag\":{\"enum\":[\"custom\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"custom\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"empty\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"empty\",\"type\":\"object\"}],\"title\":\"custom_instances\",\"type\":\"object\"}"
+ where
+  toSchemaTest :: TestTree
+  toSchemaTest =
+    testCase "ToSchema" $
+      encode (toSchema $ Proxy @CustomInstances)
+        @?= "{\"description\":\"Description for CustomInstances\",\"example\":{\"tag\":\"custom\",\"v1\":10,\"v2\":true},\"oneOf\":[{\"description\":\"CustomData description\",\"properties\":{\"tag\":{\"enum\":[\"custom\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"custom\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"empty\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"empty\",\"type\":\"object\"}],\"title\":\"custom_instances\",\"type\":\"object\"}"
 
-    toFromJsonTest :: TestTree
-    toFromJsonTest =
-      testCase "ToJSON" $
-        testEncodeDecode (Custom $ MkCustomData 5 False) "{\"tag\":\"custom\",\"v1\":5,\"v2\":false}"
+  toFromJsonTest :: TestTree
+  toFromJsonTest =
+    testCase "ToJSON" $
+      testEncodeDecode (Custom $ MkCustomData 5 False) "{\"tag\":\"custom\",\"v1\":5,\"v2\":false}"
 
-testToSchema :: forall a. ToSchema a => ByteString -> Assertion
+testToSchema :: forall a. (ToSchema a) => ByteString -> Assertion
 testToSchema s = do
   encode (toSchema $ Proxy @a) @?= s
 
-testNamedSchema :: forall a. ToSchema a => Text -> Assertion
+testNamedSchema :: forall a. (ToSchema a) => Text -> Assertion
 testNamedSchema s = do
   let namedSchema = undeclare (declareNamedSchema $ Proxy @a)
   namedSchema._namedSchemaName @?= Just s
@@ -409,10 +409,10 @@ testEncodeDecode o s = do
 data OmitNothingOption (bool :: Bool)
 
 instance HasTaggedOptions (OmitNothingOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = True}
+  taggedOptions = defaultTaggedOptions{Tagged.omitNothingFields = True}
 
 instance HasTaggedOptions (OmitNothingOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = False}
+  taggedOptions = defaultTaggedOptions{Tagged.omitNothingFields = False}
 
 type OmitNothingTaggedJSON onf = GTaggedJSON (OmitNothingOption onf)
 
