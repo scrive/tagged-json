@@ -1,51 +1,38 @@
-cabal-version:      3.0
-name:               tagged-json
-version:            0.1.0.0
-synopsis:           Derive JSON representation for Haskell data types
+cabal-version:   3.0
+name:            tagged-json
+version:         0.1.0.0
+license:         BSD-3-Clause
+license-file:    LICENSE
+maintainer:      pavel.potocek@scrive.com
+author:          Scrive AB
+synopsis:        Derive JSON representation for Haskell data types
 description:
-  Derive JSON representations and OpenApi schemas for Haskell data types.
-  .
-  The resulting JSON representation avoids unnecessary nesting, allows for backwards-compatible
-  extension, and is flexible enough to represent many existing JSON schemas.
-  .
-  Explicit sum type tags are always used, so that JSON serialization is obvious and unambiguous.
-license:            BSD-3-Clause
-license-file:       LICENSE
-author:             Scrive AB
-maintainer:         pavel.potocek@scrive.com
--- copyright:
-category:           JSON
-build-type:         Simple
-extra-doc-files:    CHANGELOG.md
--- extra-source-files:
+    Derive JSON representations and OpenApi schemas for Haskell data types.
+    .
+    The resulting JSON representation avoids unnecessary nesting, allows for backwards-compatible
+    extension, and is flexible enough to represent many existing JSON schemas.
+    .
+    Explicit sum type tags are always used, so that JSON serialization is obvious and unambiguous.
 
-common common-stanza
-    default-language: GHC2021
+category:        JSON
+build-type:      Simple
+extra-doc-files: CHANGELOG.md
+
+library
+    exposed-modules:    Deriving.TaggedJson
+    hs-source-dirs:     src
+    default-language:   GHC2021
     default-extensions:
-        DataKinds
-        DerivingStrategies
-        DerivingVia
-        DuplicateRecordFields
-        GADTs
-        LambdaCase
-        NoFieldSelectors
-        OverloadedLabels
-        OverloadedRecordDot
-        OverloadedStrings
-        RecordWildCards
-        StrictData
-        TypeFamilies
-        UndecidableInstances
+        DataKinds DerivingStrategies DerivingVia DuplicateRecordFields
+        GADTs LambdaCase NoFieldSelectors OverloadedLabels
+        OverloadedRecordDot OverloadedStrings RecordWildCards StrictData
+        TypeFamilies UndecidableInstances
+
     ghc-options:
         -Werror -Wall -Wcompat -Wprepositive-qualified-module
         -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
         -Wno-unticked-promoted-constructors -Woperator-whitespace
 
-library
-    import:           common-stanza
-    exposed-modules:  Deriving.TaggedJson
-    -- other-modules:
-    -- other-extensions:
     build-depends:
         base ^>=4.18.3.0,
         text,
@@ -53,14 +40,38 @@ library
         insert-ordered-containers,
         openapi3,
         aeson
-    hs-source-dirs:   src
+
+executable tagged-json-example
+    main-is:          Main.hs
+    hs-source-dirs:   example
+    other-modules:    ExampleTaggedJson
+    default-language: GHC2021
+    ghc-options:      -Wall
+    build-depends:
+        base ^>=4.18.3.0,
+        text,
+        bytestring,
+        aeson,
+        aeson-casing,
+        tagged-json
 
 test-suite tagged-json-test
-    import:           common-stanza
-    type:             exitcode-stdio-1.0
-    hs-source-dirs:   test
-    other-modules:    TestTaggedJson
-    main-is:          Main.hs
+    type:               exitcode-stdio-1.0
+    main-is:            Main.hs
+    hs-source-dirs:     test
+    other-modules:      TestTaggedJson
+    default-language:   GHC2021
+    default-extensions:
+        DataKinds DerivingStrategies DerivingVia DuplicateRecordFields
+        GADTs LambdaCase NoFieldSelectors OverloadedLabels
+        OverloadedRecordDot OverloadedStrings RecordWildCards StrictData
+        TypeFamilies UndecidableInstances
+
+    ghc-options:
+        -Werror -Wall -Wcompat -Wprepositive-qualified-module
+        -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+        -Wno-unticked-promoted-constructors -Woperator-whitespace
+
     build-depends:
         base ^>=4.18.3.0,
         text,
@@ -71,18 +82,4 @@ test-suite tagged-json-test
         aeson-casing,
         tasty,
         tasty-hunit,
-        tagged-json
-
-executable tagged-json-example
-    default-language: GHC2021
-    ghc-options:      -Wall
-    hs-source-dirs:   example
-    main-is:          Main.hs
-    other-modules:    ExampleTaggedJson
-    build-depends:
-        base ^>=4.18.3.0,
-        text,
-        bytestring,
-        aeson,
-        aeson-casing,
         tagged-json
