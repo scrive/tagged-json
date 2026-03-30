@@ -18,6 +18,14 @@ It is built around `DerivingVia` and one exported module: `Deriving.TaggedJson`.
 - Optional omission of `Nothing` fields during encoding
 - Schema customization via `SchemaDetails`
 
+## Development
+
+To run the tests, run:
+
+```bash
+cabal test
+```
+
 ## Usage example
 
 See the runnable example in:
