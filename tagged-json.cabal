@@ -1,8 +1,14 @@
 cabal-version:      3.0
 name:               tagged-json
 version:            0.1.0.0
--- synopsis:
--- description:
+synopsis:           Derive JSON representation for Haskell data types
+description:
+  Derive JSON representations and OpenApi schemas for Haskell data types.
+  .
+  The resulting JSON representation avoids unnecessary nesting, allows for backwards-compatible
+  extension, and is flexible enough to represent many existing JSON schemas.
+  .
+  Explicit sum type tags are always used, so that JSON serialization is obvious and unambiguous.
 license:            BSD-3-Clause
 license-file:       LICENSE
 author:             Scrive AB
@@ -13,26 +19,56 @@ build-type:         Simple
 extra-doc-files:    CHANGELOG.md
 -- extra-source-files:
 
-common warnings
-    ghc-options: -Wall
+common common-stanza
+    default-language: GHC2021
+    default-extensions:
+        DataKinds
+        DerivingStrategies
+        DerivingVia
+        DuplicateRecordFields
+        GADTs
+        LambdaCase
+        NoFieldSelectors
+        OverloadedLabels
+        OverloadedRecordDot
+        OverloadedStrings
+        RecordWildCards
+        StrictData
+        TypeFamilies
+        UndecidableInstances
+    ghc-options:
+        -Werror -Wall -Wcompat -Wprepositive-qualified-module
+        -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+        -Wno-unticked-promoted-constructors -Woperator-whitespace
 
 library
-    import:           warnings
-    exposed-modules:  MyLib
+    import:           common-stanza
+    exposed-modules:  Deriving.TaggedJson
     -- other-modules:
     -- other-extensions:
-    build-depends:    base ^>=4.18.3.0
+    build-depends:
+        base ^>=4.18.3.0,
+        text,
+        optics,
+        insert-ordered-containers,
+        openapi3,
+        aeson
     hs-source-dirs:   src
-    default-language: GHC2021
 
 test-suite tagged-json-test
-    import:           warnings
-    default-language: GHC2021
-    -- other-modules:
-    -- other-extensions:
+    import:           common-stanza
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
+    other-modules:    ExampleTaggedJson
     main-is:          Main.hs
     build-depends:
         base ^>=4.18.3.0,
+        text,
+        optics,
+        bytestring,
+        openapi3,
+        aeson,
+        aeson-casing,
+        tasty,
+        tasty-hunit,
         tagged-json
