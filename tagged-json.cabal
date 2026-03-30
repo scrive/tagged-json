@@ -59,7 +59,7 @@ test-suite tagged-json-test
     import:           common-stanza
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
-    other-modules:    ExampleTaggedJson
+    other-modules:    TestTaggedJson
     main-is:          Main.hs
     build-depends:
         base ^>=4.18.3.0,
@@ -71,4 +71,18 @@ test-suite tagged-json-test
         aeson-casing,
         tasty,
         tasty-hunit,
+        tagged-json
+
+executable tagged-json-example
+    default-language: GHC2021
+    ghc-options:      -Wall
+    hs-source-dirs:   example
+    main-is:          Main.hs
+    other-modules:    ExampleTaggedJson
+    build-depends:
+        base ^>=4.18.3.0,
+        text,
+        bytestring,
+        aeson,
+        aeson-casing,
         tagged-json

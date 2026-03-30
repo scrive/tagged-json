@@ -17,7 +17,7 @@ import Test.Tasty.HUnit
 import GHC.Generics
 import Data.Text (Text)
 import Optics
-import ExampleTaggedJson
+import TestTaggedJson
 
 allTests :: TestTree
 allTests =
@@ -35,7 +35,7 @@ allTests =
 
 data Unit = MkUnit
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleUntaggedJson "" Unit
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged "" Unit
 
 instance SchemaDetails Unit where
   schemaDescription = Just "Unit type"
@@ -45,7 +45,7 @@ instance SchemaDetails Unit where
 
 data UnitWithTag = MkUnitWithTag
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "Mk" "tag" UnitWithTag
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "Mk" "tag" UnitWithTag
 
 instance SchemaDetails UnitWithTag where
   schemaDescription = Just "UnitWithTag"
@@ -53,7 +53,7 @@ instance SchemaDetails UnitWithTag where
 
 data ObjectWithTag = ObjectWithTag {number :: Int, string :: String}
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "" "tag" ObjectWithTag
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "" "tag" ObjectWithTag
 
 instance SchemaDetails ObjectWithTag where
   schemaDescription = Just "ObjectWithTag"
@@ -61,7 +61,7 @@ instance SchemaDetails ObjectWithTag where
 
 data ObjectWithoutTag = ObjectWithoutTag {number :: Int, string :: String}
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleUntaggedJson "" ObjectWithoutTag
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Untagged "" ObjectWithoutTag
 
 instance SchemaDetails ObjectWithoutTag where
   schemaDescription = Just "ObjectWithoutTag"
@@ -71,7 +71,7 @@ data Variant
   = MkA
   | MkB
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "Mk" "variant" Variant
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "Mk" "variant" Variant
 
 instance SchemaDetails Variant where
   schemaDescription = Just "Variant type"
@@ -82,7 +82,7 @@ data Pair = MkPair
   , ptY :: Int8
   }
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleUntaggedJson "pt" Pair
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Untagged "pt" Pair
 
 instance SchemaDetails Pair where
   schemaDescription = Just "Pair type"
@@ -94,7 +94,7 @@ data Triple = MkTriple
   , c :: Word8
   }
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleUntaggedJson "" Triple
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Untagged "" Triple
 
 instance SchemaDetails Triple where
   schemaDescription = Just "Triple type"
@@ -102,7 +102,7 @@ instance SchemaDetails Triple where
 
 newtype NewtypeInline = MkNewtypeInline {unValue :: Int}
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleUntaggedJson "un" NewtypeInline
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged "un" NewtypeInline
 
 instance SchemaDetails NewtypeInline where
   schemaDescription = Just "NewtypeInline"
@@ -110,7 +110,7 @@ instance SchemaDetails NewtypeInline where
 
 newtype NewtypeNested = MkNewtypeNestedType Triple
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleUntaggedJson "" NewtypeNested
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged "" NewtypeNested
 
 instance SchemaDetails NewtypeNested where
   schemaDescription = Just "NewtypeNested"
@@ -118,7 +118,7 @@ instance SchemaDetails NewtypeNested where
 
 newtype NewtypeNestedWithTag = MkNewtypeNestedWithTag Pair
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleTaggedJson "Mk" "tag" NewtypeNestedWithTag
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "Mk" "tag" NewtypeNestedWithTag
 
 instance SchemaDetails NewtypeNestedWithTag where
   schemaDescription = Just "NewtypeNestedWithTag"
@@ -126,7 +126,7 @@ instance SchemaDetails NewtypeNestedWithTag where
 
 newtype NestedType = MkNestedType Pair
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "Mk" "" NestedType
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "Mk" "" NestedType
 
 instance SchemaDetails NestedType where
   schemaDescription = Just "NestedType"
@@ -134,7 +134,7 @@ instance SchemaDetails NestedType where
 
 data ProductType = ProductType Pair Triple
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleUntaggedJson "" ProductType
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Untagged "" ProductType
 
 instance SchemaDetails ProductType where
   schemaDescription = Just "ProductType"
@@ -142,7 +142,7 @@ instance SchemaDetails ProductType where
 
 data ProductTypeWithTag = ProductTypeWithTag Pair Triple
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "" "tag" ProductTypeWithTag
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "" "tag" ProductTypeWithTag
 
 instance SchemaDetails ProductTypeWithTag where
   schemaDescription = Just "ProductTypeWithTag"
@@ -155,7 +155,7 @@ data SumType
   | SumVariant Variant
   | SumUnit
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleTaggedJson "Sum" "sum_tag" SumType
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "Sum" "sum_tag" SumType
 
 instance SchemaDetails SumType where
   schemaDescription = Just "Sum type"
@@ -165,7 +165,7 @@ data NestedSumType
   = NestedPair1 Pair
   | NestedPair2 Pair
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "Nested" "nested_tag" NestedSumType
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "Nested" "nested_tag" NestedSumType
 
 instance SchemaDetails NestedSumType
 
@@ -173,7 +173,7 @@ data SumOfProducts
   = SumProduct1 Pair Triple
   | SumProduct2 Triple Pair
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "" "sum_tag" SumOfProducts
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "" "sum_tag" SumOfProducts
 
 instance SchemaDetails SumOfProducts where
   schemaDescription = Just "SumOfProducts"
@@ -184,7 +184,7 @@ data InlineSum
   = Inline1 {unVal :: Int}
   | Inline2 {unVal :: Int}
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleTaggedJson "" "tag" InlineSum
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Tagged "" "tag" InlineSum
 
 instance SchemaDetails InlineSum where
   schemaDescription = Just "Inline Sum type"
@@ -195,7 +195,7 @@ data MaybeType = MkMaybeType
   , maybeHigh :: Maybe Int
   }
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via ExampleUntaggedJson "maybe" MaybeType
+  deriving (ToJSON, FromJSON, ToSchema, ToKeyMap) via Untagged "maybe" MaybeType
 
 instance SchemaDetails MaybeType where
   schemaDescription = Just "Maybe type"
@@ -348,7 +348,7 @@ data CustomInstances
   = Custom CustomData
   | Empty
   deriving stock (Eq, Show, Generic)
-  deriving (ToJSON, FromJSON, ToSchema) via ExampleTaggedJson "" "tag" CustomInstances
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "" "tag" CustomInstances
 
 instance SchemaDetails CustomInstances where
   schemaDescription = Just "Description for CustomInstances"
@@ -447,11 +447,11 @@ data CustomOmitted = MkCustomOmitted
   , omitted :: Omitted
   }
   deriving stock (Eq, Show, Generic)
-  deriving (FromJSON, ToJSON, ToKeyMap) via ExampleUntaggedJson "" CustomOmitted
+  deriving (FromJSON, ToJSON, ToKeyMap) via Untagged "" CustomOmitted
 
 -- Testing omittedField
 
-type OmittedTaggedJSON = ExampleUntaggedJson "" Omitted
+type OmittedTaggedJSON = Untagged "" Omitted
 
 data Omitted = MkOmitted
   { a :: Int

@@ -1,0 +1,37 @@
+# tagged-json
+
+`tagged-json` helps you derive `aeson` and `openapi3` instances with a flat,
+explicitly-tagged JSON representation.
+
+It is built around `DerivingVia` and one exported module: `Deriving.TaggedJson`.
+
+## What it provides
+
+- Deriving via `GTaggedJSON` for:
+  - `ToJSON`
+  - `FromJSON`
+  - `ToSchema`
+  - `ToKeyMap` (helper class used by the generic JSON encoder)
+- Flat object encoding (no extra wrapper nesting for constructors/newtypes)
+- Explicit sum tags (`tagKey`) for unambiguous sum decoding
+- Configurable field/constructor/datatype name modifiers
+- Optional omission of `Nothing` fields during encoding
+- Schema customization via `SchemaDetails`
+
+## Usage example
+
+See the runnable example in:
+
+- [example/Main.hs](example/Main.hs)
+- [example/ExampleTaggedJson.hs](example/ExampleTaggedJson.hs)
+
+Run the example with:
+
+```bash
+cabal run tagged-json-example
+```
+
+## Notes
+
+- If a datatype has multiple constructors, `tagKey` must be set.
+- For realistic usage patterns, see `test/Main.hs` and `test/ExampleTaggedJson.hs`.
