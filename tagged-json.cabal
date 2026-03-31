@@ -76,6 +76,7 @@ executable tagged-json-example
     , aeson
     , base
     , bytestring
+    , openapi3
     , tagged-json
 
 test-suite tagged-json-test
