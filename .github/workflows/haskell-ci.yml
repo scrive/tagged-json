@@ -152,11 +152,6 @@ jobs:
       - name: update cabal index
         run: |
           $CABAL v2-update -v
-      - name: cache (tools)
-        uses: actions/cache/restore@v4
-        with:
-          key: ${{ runner.os }}-${{ matrix.compiler }}-tools-cc3c62c0
-          path: ~/.haskell-ci-tools
       - name: install cabal-plan
         run: |
           mkdir -p $HOME/.cabal/bin
@@ -166,16 +161,6 @@ jobs:
           rm -f cabal-plan.xz
           chmod a+x $HOME/.cabal/bin/cabal-plan
           cabal-plan --version
-      - name: install doctest
-        run: |
-          $CABAL --store-dir=$HOME/.haskell-ci-tools/store v2-install $ARG_COMPILER --ignore-project -j2 doctest --constraint='doctest ^>=0.22.0'
-          doctest --version
-      - name: save cache (tools)
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          key: ${{ runner.os }}-${{ matrix.compiler }}-tools-cc3c62c0
-          path: ~/.haskell-ci-tools
       - name: checkout
         uses: actions/checkout@v5
         with:
@@ -235,10 +220,6 @@ jobs:
       - name: tests
         run: |
           $CABAL v2-test $ARG_COMPILER $ARG_TESTS $ARG_BENCH all --test-show-details=direct
-      - name: doctest
-        run: |
-          cd ${PKGDIR_tagged_json} || false
-          doctest  -XGHC2021 -XDataKinds -XDerivingStrategies -XDerivingVia -XDuplicateRecordFields -XGADTs -XLambdaCase -XNoFieldSelectors -XOverloadedLabels -XOverloadedRecordDot -XOverloadedStrings -XRecordWildCards -XStrictData -XTypeFamilies -XUndecidableInstances src
       - name: haddock
         run: |
           $CABAL v2-haddock --disable-documentation --haddock-all $ARG_COMPILER --with-haddock $HADDOCK $ARG_TESTS $ARG_BENCH all

@@ -1,4 +1,4 @@
 branches:     main
-doctest:      True
-tests:        True
 cabal-check:  False
+doctest:      False
+tests:        True

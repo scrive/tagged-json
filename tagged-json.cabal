@@ -1,6 +1,7 @@
 cabal-version:   3.0
 name:            tagged-json
 version:         0.1.0.0
+homepage:        https://github.com/scrive/tagged-json
 license:         BSD-3-Clause
 license-file:    LICENSE
 maintainer:      Pavel Potoček <pavel.potocek@scrive.com>
@@ -25,6 +26,10 @@ tested-with:
    || ==9.10.3
    || ==9.12.2
    || ==9.14.1
+
+source-repository head
+  type:     git
+  location: https://github.com/scrive/tagged-json.git
 
 library
   exposed-modules:    Deriving.TaggedJson
