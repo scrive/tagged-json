@@ -1,3 +1,4 @@
-branches: main
-doctest:  False
-tests:    True
+branches:   main
+doctest:    True
+tests:      True
+installed:  -all
