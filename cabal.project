@@ -1,7 +1,6 @@
 packages: .
 
-allow-newer:
-  , *:base
-  , *:containers
-  , *:template-haskell
-  , *:time
+if impl (ghc >= 9.14)
+  allow-newer:
+    , *:base
+    , *:template-haskell
