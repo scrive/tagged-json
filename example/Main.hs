@@ -1,7 +1,7 @@
 module Main (main) where
 
-import GenericInstances (genericInstances)
 import DerivingVia (derivingVia)
+import GenericInstances (genericInstances)
 
 main :: IO ()
 main = do

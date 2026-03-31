@@ -2,15 +2,14 @@
 
 module GenericInstances (genericInstances) where
 
-import Data.Aeson hiding (genericToJSON, genericParseJSON, fieldLabelModifier, constructorTagModifier, omitNothingFields)
+import Data.Aeson hiding (constructorTagModifier, fieldLabelModifier, genericParseJSON, genericToJSON, omitNothingFields)
 import Data.ByteString.Lazy.Char8 qualified as BL8
-import GHC.Generics (Generic)
 import Data.OpenApi (ToSchema (..))
+import GHC.Generics (Generic)
 
 import Data.List (stripPrefix)
 import Data.Maybe (fromJust)
 import Deriving.TaggedJson
-
 
 options :: String -> Maybe Key -> TaggedOptions
 options prefix tagKey =

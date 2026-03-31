@@ -3,12 +3,12 @@
 
 module DerivingVia (derivingVia) where
 
-import Data.Aeson hiding (genericToJSON, genericParseJSON)
+import Data.Aeson hiding (genericParseJSON, genericToJSON)
 import Data.ByteString.Lazy.Char8 qualified as BL8
+import Data.OpenApi (ToSchema (..))
 import Deriving.TaggedJson
 import DerivingViaInstances
 import GHC.Generics (Generic)
-import Data.OpenApi (ToSchema (..))
 
 data Command
   = Forward Distance
@@ -42,4 +42,3 @@ derivingVia = do
   BL8.putStrLn . encode $ Turn TurnLeft
   BL8.putStrLn . encode $ Turn TurnRight
   BL8.putStrLn . encode $ Turn TurnBack
-
