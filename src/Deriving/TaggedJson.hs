@@ -7,7 +7,13 @@ module Deriving.TaggedJson (
   HasTaggedOptions (..),
   TaggedOptions (..),
   defaultTaggedOptions,
-  -- re-export Data.Aeson.Key definitions
+  genericParseJSON,
+  genericToJSON,
+  genericToEncoding,
+  genericToSeries,
+  genericToPairs,
+  genericDeclareNamedSchema,
+  -- re-export some Data.Aeson.Key definitions
   Key,
   Key.fromString,
 )
@@ -16,7 +22,7 @@ where
 import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types
+import Data.Aeson.Types hiding (genericParseJSON, genericToEncoding, genericToJSON)
 import Data.HashMap.Strict.InsOrd qualified as HMSI
 import Data.Kind
 import Data.List (intercalate)
@@ -97,73 +103,69 @@ instance (ToKeyMap (GTaggedJSON opts a)) => ToJSON (GTaggedJSON opts a) where
   toJSON = object . toPairs
   toEncoding = pairs . toSeries
 
-instance (Generic a, GSerializeRecords opts Pair (Rep a), GSerializeRecords opts Series (Rep a)) => ToKeyMap (GTaggedJSON opts a) where
-  toSeries = gSerializeRecords @opts @Series . from . (.unGTaggedJSON)
-  toPairs = gSerializeRecords @opts @Pair . from . (.unGTaggedJSON)
+genericToJSON :: (GSerializeRecords Pair (Rep a), Generic a) => TaggedOptions -> a -> Value
+genericToJSON opts = object . genericToPairs opts
+
+genericToEncoding :: (GSerializeRecords Series (Rep a), Generic a) => TaggedOptions -> a -> Encoding
+genericToEncoding opts = pairs . genericToSeries opts
+
+instance (Generic a, GSerializeRecords Pair (Rep a), GSerializeRecords Series (Rep a), HasTaggedOptions opts) => ToKeyMap (GTaggedJSON opts a) where
+  toSeries = genericToSeries (taggedOptions @opts) . (.unGTaggedJSON)
+  toPairs = genericToPairs (taggedOptions @opts) . (.unGTaggedJSON)
+
+genericToSeries :: (GSerializeRecords Series (Rep a), Generic a) => TaggedOptions -> a -> Series
+genericToSeries opts = gSerializeRecords @Series opts . from
+
+genericToPairs :: (GSerializeRecords Pair (Rep a), Generic a) => TaggedOptions -> a -> [Pair]
+genericToPairs opts = gSerializeRecords @Pair opts . from
 
 {- | Class responsible for serializing the Generic type into a key-value map
 that is then used to build the final object by `ToJSON`.
 -}
-class (HasTaggedOptions opts) => GSerializeRecords opts serialization (f :: Type -> Type) where
-  gSerializeRecords :: f a -> SerializationType serialization
+class GSerializeRecords serialization (f :: Type -> Type) where
+  gSerializeRecords :: TaggedOptions -> f a -> SerializationType serialization
 
 -- | Sum type, with tags
-instance (GSerializeRecords opts s a) => GSerializeRecords opts s (D1 m a) where
-  gSerializeRecords (M1 c) = gSerializeRecords @opts @s c
+instance (GSerializeRecords s a) => GSerializeRecords s (D1 m a) where
+  gSerializeRecords opts (M1 c) = gSerializeRecords @s opts c
 
 -- | Sum type constructor
-instance (Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords opts s a) => GSerializeRecords opts s (C1 m a) where
-  gSerializeRecords c = tagged <> gSerializeRecords @opts @s (unM1 c)
+instance (Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords s a) => GSerializeRecords s (C1 m a) where
+  gSerializeRecords opts c = tagged <> gSerializeRecords @s opts (unM1 c)
    where
-    opts :: TaggedOptions
-    opts = taggedOptions @opts
     tagged :: SerializationType s
     tagged = case opts.tagKey of
       Nothing -> mempty
       Just key -> mkPair @s key (T.pack $ constructorName @m opts)
 
-type OptionsWithKey t prefix tag = t (prefix :: Symbol) ('Just tag :: Maybe Symbol)
+instance (GSerializeRecords s a, GSerializeRecords s b) => GSerializeRecords s (a :+: b) where
+  gSerializeRecords opts = \case
+    L1 x -> gSerializeRecords @s opts x
+    R1 x -> gSerializeRecords @s opts x
 
-instance (HasTaggedOptions (OptionsWithKey t prefix tag), opts ~ OptionsWithKey t prefix tag, GSerializeRecords opts s a, GSerializeRecords opts s b) => GSerializeRecords (OptionsWithKey t prefix tag) s (a :+: b) where
-  gSerializeRecords = \case
-    L1 x -> gSerializeRecords @opts @s x
-    R1 x -> gSerializeRecords @opts @s x
+instance (Semigroup (SerializationType s), GSerializeRecords s a, GSerializeRecords s b) => GSerializeRecords s (a :*: b) where
+  gSerializeRecords opts (a :*: b) = gSerializeRecords @s opts a <> gSerializeRecords @s opts b
 
-type OptionsWithoutKey c prefix = c (prefix :: Symbol) ('Nothing :: Maybe Symbol)
+instance (Monoid (SerializationType s)) => GSerializeRecords s U1 where
+  gSerializeRecords _opts U1 = mempty
 
-type SumWithoutKeyErrorMessage =
-  'Text "TaggedJSON: datatypes with multiple data constructors require a tagKey."
+instance (SerializationKind s, ToKeyMap a) => GSerializeRecords s (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)) where
+  gSerializeRecords _opts (M1 (K1 x)) = mkPairs @s x
 
-instance (opts ~ OptionsWithoutKey t prefix, HasTaggedOptions opts, TypeError SumWithoutKeyErrorMessage) => GSerializeRecords (OptionsWithoutKey t prefix) s (a :+: b) where
-  gSerializeRecords = undefined
-
-instance (Semigroup (SerializationType s), GSerializeRecords opts s a, GSerializeRecords opts s b) => GSerializeRecords opts s (a :*: b) where
-  gSerializeRecords (a :*: b) = gSerializeRecords @opts @s a <> gSerializeRecords @opts @s b
-
-instance (HasTaggedOptions opts, Monoid (SerializationType s)) => GSerializeRecords opts s U1 where
-  gSerializeRecords U1 = mempty
-
-instance (HasTaggedOptions opts, SerializationKind s, ToKeyMap a) => GSerializeRecords opts s (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)) where
-  gSerializeRecords (M1 (K1 x)) = mkPairs @s x
-
-instance (HasTaggedOptions opts, SerializationKind s, KnownSymbol selectorName, ToJSON a) => GSerializeRecords opts s (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
-  gSerializeRecords selector = mkPair @s selectorKey selectorVal
+instance (SerializationKind s, KnownSymbol selectorName, ToJSON a) => GSerializeRecords s (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
+  gSerializeRecords opts selector = mkPair @s selectorKey selectorVal
    where
-    opts :: TaggedOptions
-    opts = taggedOptions @opts
     selectorKey :: Key
     selectorKey = Key.fromString . opts.fieldLabelModifier $ symbolVal (Proxy @selectorName)
     selectorVal :: a
     selectorVal = unK1 (unM1 selector)
 
-instance {-# OVERLAPPING #-} (HasTaggedOptions opts, SerializationKind s, KnownSymbol selectorName, ToJSON a, Monoid (SerializationType s)) => GSerializeRecords opts s (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
-  gSerializeRecords selector =
+instance {-# OVERLAPPING #-} (SerializationKind s, KnownSymbol selectorName, ToJSON a, Monoid (SerializationType s)) => GSerializeRecords s (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
+  gSerializeRecords opts selector =
     if opts.omitNothingFields && isNothing selectorVal
       then mempty
       else mkPair @s selectorKey selectorVal
    where
-    opts :: TaggedOptions
-    opts = taggedOptions @opts
     selectorKey :: Key
     selectorKey = Key.fromString . opts.fieldLabelModifier $ symbolVal (Proxy @selectorName)
     selectorVal :: Maybe a
@@ -176,12 +178,15 @@ instance {-# OVERLAPPING #-} (HasTaggedOptions opts, SerializationKind s, KnownS
 `FromJSON` must be present for all sum constructor arguments.
 -}
 instance (Generic a, HasTaggedOptions opts, GParseRecords (Rep a)) => FromJSON (GTaggedJSON opts a) where
-  parseJSON = withObject "Object" $ \obj ->
-    GTaggedJSON . to <$> do
-      let context = ParsingContext (taggedOptions @opts) Nothing obj
-      case gParseRecords context of
-        Just a -> a
-        Nothing -> error "unreachable" -- TODO: error in a different way?
+  parseJSON = fmap GTaggedJSON . genericParseJSON (taggedOptions @opts)
+
+genericParseJSON :: (Generic a, GParseRecords (Rep a)) => TaggedOptions -> Value -> Parser a
+genericParseJSON opts = withObject "Object" $ \obj ->
+  to <$> do
+    let context = ParsingContext opts Nothing obj
+    case gParseRecords context of
+      Just a -> a
+      Nothing -> error "unreachable" -- TODO: error in a different way?
 
 -- | Values that must be passed along when traversing the generic tree
 data ParsingContext = ParsingContext
@@ -282,25 +287,25 @@ class SchemaDetails a where
 
 `ToSchema` must be present for all sum constructor arguments.
 -}
-instance (Typeable (GTaggedJSON opts a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema (Rep a)) => ToSchema (GTaggedJSON opts a) where
-  declareNamedSchema _ = do
-    let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
-    schema <- genSchema @(Rep a) $ opts & #tagDescription .~ schemaTagDescription @a
-    pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a $
-      schema
-        & #type
-        ?~ OpenApiObject
-        & #title
-        ?~ name
-        & #description
-        .~ schemaDescription @a
-        & #example
-        .~ fmap toJSON (schemaExample @a)
-        & #default
-        .~ fmap toJSON (schemaDefault @a)
-   where
-    opts :: TaggedOptions
-    opts = taggedOptions @opts
+instance (Typeable (GTaggedJSON opts a), HasTaggedOptions opts, Generic a, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema (Rep a)) => ToSchema (GTaggedJSON opts a) where
+  declareNamedSchema _ = genericDeclareNamedSchema (taggedOptions @opts) (Proxy @a)
+
+genericDeclareNamedSchema :: forall a. (Generic a, GToSchema (Rep a), GetDataName (Rep a), ToJSON a, SchemaDetails a) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
+genericDeclareNamedSchema opts _ = do
+  let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
+  schema <- genSchema @(Rep a) $ opts & #tagDescription .~ schemaTagDescription @a
+  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a $
+    schema
+      & #type
+      ?~ OpenApiObject
+      & #title
+      ?~ name
+      & #description
+      .~ schemaDescription @a
+      & #example
+      .~ fmap toJSON (schemaExample @a)
+      & #default
+      .~ fmap toJSON (schemaDefault @a)
 
 class GToSchema (f :: Type -> Type) where
   genSchema :: TaggedOptions -> Declare (OpenApi.Definitions Schema) Schema
