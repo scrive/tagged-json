@@ -2,4 +2,6 @@ packages: .
 
 allow-newer:
   , *:base
+  , *:containers
   , *:template-haskell
+  , *:time
