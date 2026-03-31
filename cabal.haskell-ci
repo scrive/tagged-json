@@ -1,0 +1,4 @@
+branches:     main
+cabal-check:  False
+doctest:      False
+tests:        True
