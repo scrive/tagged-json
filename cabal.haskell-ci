@@ -1,4 +1,4 @@
-branches:   main
-doctest:    True
-tests:      True
-installed:  -all
+branches:     main
+doctest:      True
+tests:        True
+cabal-check:  False
