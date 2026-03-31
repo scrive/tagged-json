@@ -37,7 +37,7 @@ fourmolu -i .
 See the runnable example in:
 
 - [example/Main.hs](example/Main.hs)
-- [example/ExampleTaggedJson.hs](example/ExampleTaggedJson.hs)
+- [example/DerivingVia.hs](example/DerivingVia.hs)
 
 Run the example with:
 
@@ -48,4 +48,4 @@ cabal run tagged-json-example
 ## Notes
 
 - If a datatype has multiple constructors, `tagKey` must be set.
-- For realistic usage patterns, see `test/Main.hs` and `test/ExampleTaggedJson.hs`.
+- If two types with the same name co-exist in the same OpenApi schema, their definitions will conflict.

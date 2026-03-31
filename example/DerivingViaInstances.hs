@@ -1,6 +1,6 @@
 {-# LANGUAGE DataKinds #-}
 
-module ExampleTaggedJson (
+module DerivingViaInstances (
   Tagged,
   Untagged,
 ) where
