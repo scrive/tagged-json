@@ -3,83 +3,108 @@ name:            tagged-json
 version:         0.1.0.0
 license:         BSD-3-Clause
 license-file:    LICENSE
-maintainer:      pavel.potocek@scrive.com
+maintainer:      Pavel Potoček <pavel.potocek@scrive.com>
 author:          Scrive AB
 synopsis:        Derive JSON representation for Haskell data types
 description:
-    Derive JSON representations and OpenApi schemas for Haskell data types.
-    .
-    The resulting JSON representation avoids unnecessary nesting, allows for backwards-compatible
-    extension, and is flexible enough to represent many existing JSON schemas.
-    .
-    Explicit sum type tags are always used, so that JSON serialization is obvious and unambiguous.
+  Derive JSON representations and OpenApi schemas for Haskell data types.
+
+  The resulting JSON representation avoids unnecessary nesting, allows for backwards-compatible
+  extension, and is flexible enough to represent many existing JSON schemas.
+
+  Explicit sum type tags are always used, so that JSON serialization is obvious and unambiguous.
 
 category:        JSON
 build-type:      Simple
 extra-doc-files: CHANGELOG.md
+tested-with:
+  GHC ==9.2.8
+   || ==9.4.8
+   || ==9.6.7
+   || ==9.8.4
+   || ==9.10.3
+   || ==9.12.2
+   || ==9.14.1
 
 library
-    exposed-modules:    Deriving.TaggedJson
-    hs-source-dirs:     src
-    default-language:   GHC2021
-    default-extensions:
-        DataKinds DerivingStrategies DerivingVia DuplicateRecordFields
-        GADTs LambdaCase NoFieldSelectors OverloadedLabels
-        OverloadedRecordDot OverloadedStrings RecordWildCards StrictData
-        TypeFamilies UndecidableInstances
+  exposed-modules:    Deriving.TaggedJson
+  hs-source-dirs:     src
+  default-language:   GHC2021
+  default-extensions:
+    DataKinds
+    DerivingStrategies
+    DerivingVia
+    DuplicateRecordFields
+    GADTs
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+    TypeFamilies
+    UndecidableInstances
 
-    ghc-options:
-        -Werror -Wall -Wcompat -Wprepositive-qualified-module
-        -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
-        -Wno-unticked-promoted-constructors -Woperator-whitespace
+  ghc-options:
+    -Werror -Wall -Wcompat -Wprepositive-qualified-module
+    -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+    -Wno-unticked-promoted-constructors -Woperator-whitespace
 
-    build-depends:
-        base ^>=4.18.3.0,
-        text,
-        optics,
-        insert-ordered-containers,
-        openapi3,
-        aeson
+  build-depends:
+    , aeson                      >=2.0  && <2.3
+    , base                       >=4.16 && <5
+    , insert-ordered-containers
+    , openapi3
+    , optics
+    , text
 
 executable tagged-json-example
-    main-is:          Main.hs
-    hs-source-dirs:   example
-    other-modules:    ExampleTaggedJson
-    default-language: GHC2021
-    ghc-options:      -Wall
-    build-depends:
-        base ^>=4.18.3.0,
-        text,
-        bytestring,
-        aeson,
-        aeson-casing,
-        tagged-json
+  main-is:          Main.hs
+  hs-source-dirs:   example
+  other-modules:    ExampleTaggedJson
+  default-language: GHC2021
+  ghc-options:      -Wall
+  build-depends:
+    , aeson
+    , base
+    , bytestring
+    , tagged-json
 
 test-suite tagged-json-test
-    type:               exitcode-stdio-1.0
-    main-is:            Main.hs
-    hs-source-dirs:     test
-    other-modules:      TestTaggedJson
-    default-language:   GHC2021
-    default-extensions:
-        DataKinds DerivingStrategies DerivingVia DuplicateRecordFields
-        GADTs LambdaCase NoFieldSelectors OverloadedLabels
-        OverloadedRecordDot OverloadedStrings RecordWildCards StrictData
-        TypeFamilies UndecidableInstances
+  type:               exitcode-stdio-1.0
+  main-is:            Main.hs
+  hs-source-dirs:     test
+  other-modules:      TestTaggedJson
+  default-language:   GHC2021
+  default-extensions:
+    DataKinds
+    DerivingStrategies
+    DerivingVia
+    DuplicateRecordFields
+    GADTs
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+    TypeFamilies
+    UndecidableInstances
 
-    ghc-options:
-        -Werror -Wall -Wcompat -Wprepositive-qualified-module
-        -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
-        -Wno-unticked-promoted-constructors -Woperator-whitespace
+  ghc-options:
+    -Werror -Wall -Wcompat -Wprepositive-qualified-module
+    -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+    -Wno-unticked-promoted-constructors -Woperator-whitespace
 
-    build-depends:
-        base ^>=4.18.3.0,
-        text,
-        optics,
-        bytestring,
-        openapi3,
-        aeson,
-        aeson-casing,
-        tasty,
-        tasty-hunit,
-        tagged-json
+  build-depends:
+    , aeson
+    , base
+    , bytestring
+    , openapi3
+    , optics
+    , tagged-json
+    , tasty
+    , tasty-hunit
+    , text
