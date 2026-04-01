@@ -66,13 +66,17 @@ library
 executable tagged-json-example
   main-is:          Main.hs
   hs-source-dirs:   example
-  other-modules:    ExampleTaggedJson
+  other-modules:    
+      DerivingViaInstances
+      DerivingVia
+      GenericInstances
   default-language: GHC2021
   ghc-options:      -Wall
   build-depends:
     , aeson
     , base
     , bytestring
+    , openapi3
     , tagged-json
 
 test-suite tagged-json-test
