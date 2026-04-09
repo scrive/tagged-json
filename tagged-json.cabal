@@ -66,10 +66,11 @@ library
 executable tagged-json-example
   main-is:          Main.hs
   hs-source-dirs:   example
-  other-modules:    
-      DerivingViaInstances
-      DerivingVia
-      GenericInstances
+  other-modules:
+    DerivingVia
+    DerivingViaInstances
+    GenericInstances
+
   default-language: GHC2021
   ghc-options:      -Wall
   build-depends:
