@@ -30,6 +30,13 @@ Formatting:
 
 ```bash
 fourmolu -i .
+cabal-fmt -i tagged-json.cabal
+```
+
+Linting:
+
+```bash
+hlint -j .
 ```
 
 ## Usage example
