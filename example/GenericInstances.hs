@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module GenericInstances (genericInstances) where
@@ -11,11 +12,10 @@ import Data.List (stripPrefix)
 import Data.Maybe (fromJust)
 import Deriving.TaggedJson
 
-options :: String -> Maybe Key -> TaggedOptions
-options prefix tagKey =
+options :: String -> TaggedOptions
+options prefix =
   defaultTaggedOptions
-    { tagKey = tagKey
-    , fieldLabelModifier = snakeCase . fromJust . stripPrefix prefix
+    { fieldLabelModifier = snakeCase . fromJust . stripPrefix prefix
     , constructorTagModifier = snakeCase . fromJust . stripPrefix prefix
     , datatypeNameModifier = snakeCase
     , omitNothingFields = True
@@ -29,36 +29,40 @@ data Command
   | Turn Turn
   deriving (Eq, Show, Generic)
 
+type TaggedCommand = GTaggedJSON "command" TaggedOptions
+
 instance ToKeyMap Command where
-  toSeries = genericToSeries (options "" (Just "command"))
-  toPairs = genericToPairs (options "" (Just "command"))
+  toSeries = genericToSeries @TaggedCommand (options "")
+  toPairs = genericToPairs @TaggedCommand (options "")
 
 instance ToJSON Command where
-  toJSON = genericToJSON (options "" (Just "command"))
+  toJSON = genericToJSON @TaggedCommand (options "")
 
 instance FromJSON Command where
-  parseJSON = genericParseJSON (options "" (Just "command"))
+  parseJSON = genericParseJSON @TaggedCommand (options "")
 
 instance ToSchema Command where
-  declareNamedSchema = genericDeclareNamedSchema (options "" (Just "command"))
+  declareNamedSchema = genericDeclareNamedSchema @TaggedCommand (options "")
 
 instance SchemaDetails Command
 
 newtype Distance = MkDistance {distance :: Maybe Int}
   deriving (Eq, Show, Generic)
 
+type UntaggedDistance = GUntaggedJSON TaggedOptions
+
 instance ToKeyMap Distance where
-  toSeries = genericToSeries (options "" Nothing)
-  toPairs = genericToPairs (options "" Nothing)
+  toSeries = genericToSeries @UntaggedDistance (options "")
+  toPairs = genericToPairs @UntaggedDistance (options "")
 
 instance ToJSON Distance where
-  toJSON = genericToJSON (options "" Nothing)
+  toJSON = genericToJSON @UntaggedDistance (options "")
 
 instance FromJSON Distance where
-  parseJSON = genericParseJSON (options "" Nothing)
+  parseJSON = genericParseJSON @UntaggedDistance (options "")
 
 instance ToSchema Distance where
-  declareNamedSchema = genericDeclareNamedSchema (options "" Nothing)
+  declareNamedSchema = genericDeclareNamedSchema @UntaggedDistance (options "")
 
 instance SchemaDetails Distance
 
@@ -68,18 +72,20 @@ data Turn
   | TurnBack
   deriving (Eq, Show, Generic)
 
+type TaggedTurn = GTaggedJSON "direction" TaggedOptions
+
 instance ToKeyMap Turn where
-  toSeries = genericToSeries (options "Turn" (Just "direction"))
-  toPairs = genericToPairs (options "Turn" (Just "direction"))
+  toSeries = genericToSeries @TaggedTurn (options "Turn")
+  toPairs = genericToPairs @TaggedTurn (options "Turn")
 
 instance ToJSON Turn where
-  toJSON = genericToJSON (options "Turn" (Just "direction"))
+  toJSON = genericToJSON @TaggedTurn (options "Turn")
 
 instance FromJSON Turn where
-  parseJSON = genericParseJSON (options "Turn" (Just "direction"))
+  parseJSON = genericParseJSON @TaggedTurn (options "Turn")
 
 instance ToSchema Turn where
-  declareNamedSchema = genericDeclareNamedSchema (options "Turn" (Just "direction"))
+  declareNamedSchema = genericDeclareNamedSchema @TaggedTurn (options "Turn")
 
 instance SchemaDetails Turn
 
