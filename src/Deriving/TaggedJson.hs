@@ -17,10 +17,11 @@ module Deriving.TaggedJson (
   genericToPairs,
   genericToSeries,
   genericDeclareNamedSchema,
-  genericLiftToPairs,
-  genericLiftToSeries,
+  genericLiftParseJSON,
   genericLiftToJSON,
   genericLiftToEncoding,
+  genericLiftToPairs,
+  genericLiftToSeries,
   genericLiftDeclareNamedSchema,
   -- re-export some Data.Aeson.Key definitions
   Key,
@@ -31,7 +32,7 @@ where
 import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types hiding (genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
+import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
 import Data.Coerce
 import Data.Kind
 import Data.List (intercalate)
@@ -300,9 +301,7 @@ genericParseJSON :: forall style a. (Generic a, GParseRecords style (Rep a)) => 
 genericParseJSON opts = withObject "Object" $ \jsonObject ->
   to <$> do
     let context = ParsingContext {expectedTagValue = Nothing, jsonObject}
-    case gParseRecords @style @(Rep a) @GTaggedParam opts context of
-      Just parser -> parser
-      Nothing -> error "unreachable"
+    gParseRecordsOrFail @style @(Rep a) @GTaggedParam opts context "unreachable"
 
 instance (Generic a, HasTaggedOptions opts, GParseRecords (GTagged key opts) (Rep a)) => FromJSON (GTagged key opts a) where
   parseJSON = coerce (genericParseJSON @(GTagged key opts) (taggedOptions @opts) :: Value -> Parser a)
@@ -320,20 +319,21 @@ data ParsingContext = ParsingContext
 class GParseRecords style (f :: Type -> Type) where
   gParseRecords :: (FromJSON a) => TaggedOptions -> ParsingContext -> Maybe (Parser (f a))
 
-unsafeTaggedParser :: forall style (key :: Symbol) (f :: Type -> Type) a. (GParseRecords style f, KnownSymbol key, FromJSON a, GetConstructorNames f) => TaggedOptions -> ParsingContext -> Parser (f a)
-unsafeTaggedParser opts context = do
-  let tagKey = mkTagKey @key
+gParseRecordsOrFail :: forall style (f :: Type -> Type) a. (GParseRecords style f, FromJSON a) => TaggedOptions -> ParsingContext -> String {- error message -} -> Parser (f a)
+gParseRecordsOrFail opts context message = case gParseRecords @style @f opts context of
+  Just parser -> parser
+  Nothing -> fail message
+
+gParseRecordsWithTag :: forall style (f :: Type -> Type) a. (GParseRecords style f, FromJSON a, GetConstructorNames f) => TaggedOptions -> ParsingContext -> Key -> Parser (f a)
+gParseRecordsWithTag opts context tagKey = do
   tagVal <- context.jsonObject .:? tagKey
-  case gParseRecords @style @f opts (context {expectedTagValue = tagVal}) of
-    Just parser -> parser
-    Nothing ->
-      fail $
-        "encountered tag "
-          <> show (Key.toString tagKey)
-          <> " with value "
-          <> show' tagVal
-          <> "; expected one of: "
-          <> intercalate ", " (show . opts.constructorTagModifier <$> getConstructorNames @f)
+  gParseRecordsOrFail @style @f opts context {expectedTagValue = tagVal} $
+    "encountered tag "
+      <> show (Key.toString tagKey)
+      <> " with value "
+      <> show' tagVal
+      <> "; expected one of: "
+      <> intercalate ", " (show . opts.constructorTagModifier <$> getConstructorNames @f)
  where
   -- TODO: Improve error message
   show' :: Maybe String -> String
@@ -341,24 +341,19 @@ unsafeTaggedParser opts context = do
 
 -- | Sum type, with tags - GTagged variant
 instance (style ~ GTagged key opts, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged key opts) (D1 m a) where
-  gParseRecords opts context = Just . fmap M1 $ unsafeTaggedParser @style @key @a opts context
+  gParseRecords opts context = Just . fmap M1 $ gParseRecordsWithTag @style @a opts context (mkTagKey @key)
 
 -- | Sum type, with tags - GTagged1 variant
 instance (style ~ GTagged1 key opts f, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged1 key opts f) (D1 m a) where
-  gParseRecords opts context = Just . fmap M1 $ unsafeTaggedParser @style @key @a opts context
-
-unsafeUntaggedParser :: forall style (f :: Type -> Type) a. (GParseRecords style f, FromJSON a) => TaggedOptions -> ParsingContext -> Parser (f a)
-unsafeUntaggedParser opts context = case gParseRecords @style @f opts context of
-  Just parser -> parser
-  Nothing -> error "unreachable"
+  gParseRecords opts context = Just . fmap M1 $ gParseRecordsWithTag @style @a opts context (mkTagKey @key)
 
 -- | Untagged variant - passes through without looking up a tag field (GUntagged)
 instance (style ~ GUntagged opts, GParseRecords style a) => GParseRecords (GUntagged opts) (D1 m a) where
-  gParseRecords opts context = Just . fmap M1 $ unsafeUntaggedParser @style @a opts context
+  gParseRecords opts context = Just . fmap M1 $ gParseRecordsOrFail @style @a opts context "unreachable"
 
 -- | Untagged variant - passes through without looking up a tag field (GUntagged1)
 instance (style ~ GUntagged1 opts f, GParseRecords style a) => GParseRecords (GUntagged1 opts f) (D1 m a) where
-  gParseRecords opts context = Just . fmap M1 $ unsafeUntaggedParser @style @a opts context
+  gParseRecords opts context = Just . fmap M1 $ gParseRecordsOrFail @style @a opts context "unreachable"
 
 -- | Sum type constructor - GTagged variant
 instance (style ~ GTagged key opts, Constructor m, GParseRecords style a) => GParseRecords (GTagged key opts) (C1 m a) where
@@ -431,19 +426,17 @@ instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GParseRecords style (
 
 -- * FromJSON deriving for GTagged1 and GUntagged1 (Generic1 path)
 
-genericParseJSON1 :: forall style (f :: Type -> Type) a. (Generic1 f, FromJSON a, GParseRecords style (Rep1 f)) => TaggedOptions -> Value -> Parser (f a)
-genericParseJSON1 opts = withObject "Object" $ \jsonObject ->
+genericLiftParseJSON :: forall style (f :: Type -> Type) a. (Generic1 f, FromJSON a, GParseRecords style (Rep1 f)) => TaggedOptions -> Value -> Parser (f a)
+genericLiftParseJSON opts = withObject "Object" $ \jsonObject ->
   to1 <$> do
     let context = ParsingContext {expectedTagValue = Nothing, jsonObject}
-    case gParseRecords @style @(Rep1 f) opts context of
-      Just parser -> parser
-      Nothing -> error "unreachable"
+    gParseRecordsOrFail @style @(Rep1 f) opts context "unreachable"
 
 instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GTagged1 key opts f) (Rep1 f)) => FromJSON (GTagged1 key opts f a) where
-  parseJSON = coerce (genericParseJSON1 @(GTagged1 key opts f) (taggedOptions @opts) :: Value -> Parser (f a))
+  parseJSON = coerce (genericLiftParseJSON @(GTagged1 key opts f) (taggedOptions @opts) :: Value -> Parser (f a))
 
 instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GUntagged1 opts f) (Rep1 f)) => FromJSON (GUntagged1 opts f a) where
-  parseJSON = coerce (genericParseJSON1 @(GUntagged1 opts f) (taggedOptions @opts) :: Value -> Parser (f a))
+  parseJSON = coerce (genericLiftParseJSON @(GUntagged1 opts f) (taggedOptions @opts) :: Value -> Parser (f a))
 
 -- * ToSchema deriving
 
