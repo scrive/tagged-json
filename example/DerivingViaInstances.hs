@@ -13,8 +13,8 @@ import Deriving.TaggedJson
 import GHC.TypeLits
 
 data Opts (prefix :: Symbol)
-type Tagged prefix tagKey = GTaggedJSON tagKey (Opts prefix)
-type Untagged prefix = GUntaggedJSON (Opts prefix)
+type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
+type Untagged prefix = GUntagged (Opts prefix)
 
 exampleTaggedOptions :: String -> TaggedOptions
 exampleTaggedOptions prefix =

@@ -29,7 +29,7 @@ data Command
   | Turn Turn
   deriving (Eq, Show, Generic)
 
-type TaggedCommand = GTaggedJSON "command" TaggedOptions
+type TaggedCommand = GTagged "command" TaggedOptions
 
 instance ToKeyMap Command where
   toSeries = genericToSeries @TaggedCommand (options "")
@@ -49,7 +49,7 @@ instance SchemaDetails Command
 newtype Distance = MkDistance {distance :: Maybe Int}
   deriving (Eq, Show, Generic)
 
-type UntaggedDistance = GUntaggedJSON TaggedOptions
+type UntaggedDistance = GUntagged TaggedOptions
 
 instance ToKeyMap Distance where
   toSeries = genericToSeries @UntaggedDistance (options "")
@@ -72,7 +72,7 @@ data Turn
   | TurnBack
   deriving (Eq, Show, Generic)
 
-type TaggedTurn = GTaggedJSON "direction" TaggedOptions
+type TaggedTurn = GTagged "direction" TaggedOptions
 
 instance ToKeyMap Turn where
   toSeries = genericToSeries @TaggedTurn (options "Turn")

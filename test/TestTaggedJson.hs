@@ -19,10 +19,10 @@ snakeCase :: String -> String
 snakeCase = camelTo2 '_'
 
 data Opts (prefix :: Symbol)
-type Tagged prefix tagKey = GTaggedJSON tagKey (Opts prefix)
-type Untagged prefix = GUntaggedJSON (Opts prefix)
-type Tagged1 prefix tagKey = GTaggedJSON1 tagKey (Opts prefix)
-type Untagged1 prefix = GUntaggedJSON1 (Opts prefix)
+type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
+type Untagged prefix = GUntagged (Opts prefix)
+type Tagged1 prefix tagKey = GTagged1 tagKey (Opts prefix)
+type Untagged1 prefix = GUntagged1 (Opts prefix)
 
 exampleTaggedOptions :: String -> TaggedOptions
 exampleTaggedOptions prefix =
@@ -50,4 +50,4 @@ instance
       , datatypeNameModifier = snakeCase
       }
 
-type DualPrefixTagged fp cp tag = GTaggedJSON tag (DualPrefixOptions fp cp)
+type DualPrefixTagged fp cp tag = GTagged tag (DualPrefixOptions fp cp)

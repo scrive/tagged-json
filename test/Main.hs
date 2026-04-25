@@ -396,7 +396,7 @@ instance HasTaggedOptions (WithNameModifierOption 'True) where
 instance HasTaggedOptions (WithNameModifierOption 'False) where
   taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = id}
 
-type WithNameModifierTaggedJSON bool = GUntaggedJSON (WithNameModifierOption bool)
+type WithNameModifierTaggedJSON bool = GUntagged (WithNameModifierOption bool)
 
 newtype UnmodifiedSchemaName = UnmodifiedSchemaName {a :: Int}
   deriving stock (Eq, Show, Generic)
@@ -501,7 +501,7 @@ instance HasTaggedOptions (OmitNothingOption 'True) where
 instance HasTaggedOptions (OmitNothingOption 'False) where
   taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = False}
 
-type OmitNothingTaggedJSON onf = GUntaggedJSON (OmitNothingOption onf)
+type OmitNothingTaggedJSON onf = GUntagged (OmitNothingOption onf)
 
 data OmitNothingFields = OmitNothingFields
   { hello :: Maybe Int

@@ -2,10 +2,10 @@
 {-# LANGUAGE CPP #-}
 
 module Deriving.TaggedJson (
-  GTaggedJSON (..),
-  GUntaggedJSON (..),
-  GTaggedJSON1 (..),
-  GUntaggedJSON1 (..),
+  GTagged (..),
+  GUntagged (..),
+  GTagged1 (..),
+  GUntagged1 (..),
   ToKeyMap (toPairs, toSeries),
   SchemaDetails (..),
   HasTaggedOptions (..),
@@ -87,18 +87,18 @@ class HasTaggedOptions a where
 {- | Newtype for deriving 'ToJSON', 'FromJSON', 'ToSchema', 'ToKeyMap'
 with a tagged (discriminated) representation.
 -}
-newtype GTaggedJSON (key :: Symbol) opts a = GTaggedJSON {unwrap :: a}
+newtype GTagged (key :: Symbol) opts a = GTagged {unwrap :: a}
 
--- | Like 'GTaggedJSON' but uses 'Generic1' instead of 'Generic'.
-newtype GTaggedJSON1 (key :: Symbol) opts f a = GTaggedJSON1 {unwrap :: f a}
+-- | Like 'GTagged' but uses 'Generic1' instead of 'Generic'.
+newtype GTagged1 (key :: Symbol) opts f a = GTagged1 {unwrap :: f a}
 
 {- | Newtype for deriving 'ToJSON', 'FromJSON', 'ToSchema', 'ToKeyMap'
 without a tag field.
 -}
-newtype GUntaggedJSON opts a = GUntaggedJSON {unwrap :: a}
+newtype GUntagged opts a = GUntagged {unwrap :: a}
 
--- | Like 'GUntaggedJSON' but uses 'Generic1' instead of 'Generic'.
-newtype GUntaggedJSON1 opts f a = GUntaggedJSON1 {unwrap :: f a}
+-- | Like 'GUntagged' but uses 'Generic1' instead of 'Generic'.
+newtype GUntagged1 opts f a = GUntagged1 {unwrap :: f a}
 
 -- * ToJSON deriving
 
@@ -109,59 +109,59 @@ instead of Aeson.Value, which is a more general type. This allows us to add tags
 to the map, which would not always be possible with Aeson.Value.
 
 `ToKeyMap` must be present for all sum constructor arguments to derive
-`ToJSON` via `GTaggedJSON`.
+`ToJSON` via `GTagged`.
 
-`ToKeyMap` Can be automatically derived via `GTaggedJSON`.
+`ToKeyMap` Can be automatically derived via `GTagged`.
 -}
 class ToKeyMap a where
   toPairs :: a -> [Pair]
   toSeries :: a -> Series
 
--- GTaggedJSON instances
+-- GTagged instances
 
-instance (style ~ GTaggedJSON key opts, HasTaggedOptions opts, Generic a, GSerializeRecords style Pair (Rep a), GSerializeRecords style Series (Rep a)) => ToKeyMap (GTaggedJSON key opts a) where
+instance (style ~ GTagged key opts, HasTaggedOptions opts, Generic a, GSerializeRecords style Pair (Rep a), GSerializeRecords style Series (Rep a)) => ToKeyMap (GTagged key opts a) where
   toPairs = genericToPairs @style (taggedOptions @opts) . (.unwrap)
   toSeries = genericToSeries @style (taggedOptions @opts) . (.unwrap)
 
-instance (ToKeyMap (GTaggedJSON key opts a)) => ToJSON (GTaggedJSON key opts a) where
+instance (ToKeyMap (GTagged key opts a)) => ToJSON (GTagged key opts a) where
   toJSON = object . toPairs
   toEncoding = pairs . toSeries
 
--- GUntaggedJSON instances
+-- GUntagged instances
 
-instance (style ~ GUntaggedJSON opts, HasTaggedOptions opts, Generic a, GSerializeRecords style Pair (Rep a), GSerializeRecords style Series (Rep a)) => ToKeyMap (GUntaggedJSON opts a) where
+instance (style ~ GUntagged opts, HasTaggedOptions opts, Generic a, GSerializeRecords style Pair (Rep a), GSerializeRecords style Series (Rep a)) => ToKeyMap (GUntagged opts a) where
   toPairs = genericToPairs @style (taggedOptions @opts) . (.unwrap)
   toSeries = genericToSeries @style (taggedOptions @opts) . (.unwrap)
 
-instance (ToKeyMap (GUntaggedJSON opts a)) => ToJSON (GUntaggedJSON opts a) where
+instance (ToKeyMap (GUntagged opts a)) => ToJSON (GUntagged opts a) where
   toJSON = object . toPairs
   toEncoding = pairs . toSeries
 
--- GTaggedJSON1 instances
+-- GTagged1 instances
 
-instance (style ~ GTaggedJSON1 key opts f, HasTaggedOptions opts, Generic1 f, ToJSON a, GSerializeRecords style Pair (Rep1 f), GSerializeRecords style Series (Rep1 f)) => ToKeyMap (GTaggedJSON1 key opts f a) where
+instance (style ~ GTagged1 key opts f, HasTaggedOptions opts, Generic1 f, ToJSON a, GSerializeRecords style Pair (Rep1 f), GSerializeRecords style Series (Rep1 f)) => ToKeyMap (GTagged1 key opts f a) where
   toPairs = genericLiftToPairs @style (taggedOptions @opts) . (.unwrap)
   toSeries = genericLiftToSeries @style (taggedOptions @opts) . (.unwrap)
 
-instance (ToKeyMap (GTaggedJSON1 key opts f a)) => ToJSON (GTaggedJSON1 key opts f a) where
+instance (ToKeyMap (GTagged1 key opts f a)) => ToJSON (GTagged1 key opts f a) where
   toJSON = object . toPairs
   toEncoding = pairs . toSeries
 
--- GUntaggedJSON1 instances
+-- GUntagged1 instances
 
-instance (ToKeyMap (GUntaggedJSON1 opts f a)) => ToJSON (GUntaggedJSON1 opts f a) where
+instance (ToKeyMap (GUntagged1 opts f a)) => ToJSON (GUntagged1 opts f a) where
   toJSON = object . toPairs
   toEncoding = pairs . toSeries
 
-instance (style ~ GUntaggedJSON1 opts f, HasTaggedOptions opts, Generic1 f, ToJSON a, GSerializeRecords style Pair (Rep1 f), GSerializeRecords style Series (Rep1 f)) => ToKeyMap (GUntaggedJSON1 opts f a) where
+instance (style ~ GUntagged1 opts f, HasTaggedOptions opts, Generic1 f, ToJSON a, GSerializeRecords style Pair (Rep1 f), GSerializeRecords style Series (Rep1 f)) => ToKeyMap (GUntagged1 opts f a) where
   toPairs = genericLiftToPairs @style (taggedOptions @opts) . (.unwrap)
   toSeries = genericLiftToSeries @style (taggedOptions @opts) . (.unwrap)
 
 genericToPairs :: forall style a. (GSerializeRecords style Pair (Rep a), Generic a) => TaggedOptions -> a -> [Pair]
-genericToPairs opts = gSerializeRecords @style @Pair opts . from @a @GTaggedJSONParam
+genericToPairs opts = gSerializeRecords @style @Pair opts . from @a @GTaggedParam
 
 genericToSeries :: forall style a. (GSerializeRecords style Series (Rep a), Generic a) => TaggedOptions -> a -> Series
-genericToSeries opts = gSerializeRecords @style @Series opts . from @a @GTaggedJSONParam
+genericToSeries opts = gSerializeRecords @style @Series opts . from @a @GTaggedParam
 
 genericToJSON :: forall style a. (GSerializeRecords style Pair (Rep a), Generic a) => TaggedOptions -> a -> Value
 genericToJSON opts = object . genericToPairs @style @a opts
@@ -187,7 +187,7 @@ map used to build the final object by `ToJSON`.
 The method-level `ToJSON a` constraint is consumed by the `Par1` and
 `Rec1 Maybe` leaf instances (Generic1 only). It is satisfied but unused
 for the `Generic` path, where the phantom type is instantiated to
-`GTaggedJSONParam`.
+`GTaggedParam`.
 -}
 class GSerializeRecords style serialization (f :: Type -> Type) where
   gSerializeRecords :: (ToJSON a) => TaggedOptions -> f a -> SerializationType serialization
@@ -196,28 +196,28 @@ class GSerializeRecords style serialization (f :: Type -> Type) where
 instance (GSerializeRecords style s a) => GSerializeRecords style s (D1 m a) where
   gSerializeRecords opts (M1 c) = gSerializeRecords @style @s opts c
 
--- | Sum type constructor - GTaggedJSON variant: emits the discriminator field.
-instance (style ~ GTaggedJSON key opts, Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords style s a, KnownSymbol key) => GSerializeRecords (GTaggedJSON key opts) s (C1 m a) where
+-- | Sum type constructor - GTagged variant: emits the discriminator field.
+instance (style ~ GTagged key opts, Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords style s a, KnownSymbol key) => GSerializeRecords (GTagged key opts) s (C1 m a) where
   gSerializeRecords opts c = mkTagPair @key @s @m opts <> gSerializeRecords @style @s opts (unM1 c)
 
--- | Sum type constructor - GTaggedJSON1 variant: emits the discriminator field.
-instance (style ~ GTaggedJSON1 key opts f, Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords style s a, KnownSymbol key) => GSerializeRecords (GTaggedJSON1 key opts f) s (C1 m a) where
+-- | Sum type constructor - GTagged1 variant: emits the discriminator field.
+instance (style ~ GTagged1 key opts f, Monoid (SerializationType s), SerializationKind s, Constructor m, GSerializeRecords style s a, KnownSymbol key) => GSerializeRecords (GTagged1 key opts f) s (C1 m a) where
   gSerializeRecords opts c = mkTagPair @key @s @m opts <> gSerializeRecords @style @s opts (unM1 c)
 
--- | Sum type constructor - GUntaggedJSON variant: no discriminator field.
-instance (style ~ GUntaggedJSON opts, GSerializeRecords style s a) => GSerializeRecords (GUntaggedJSON opts) s (C1 m a) where
+-- | Sum type constructor - GUntagged variant: no discriminator field.
+instance (style ~ GUntagged opts, GSerializeRecords style s a) => GSerializeRecords (GUntagged opts) s (C1 m a) where
   gSerializeRecords opts c = gSerializeRecords @style @s opts (unM1 c)
 
--- | Sum type constructor - GUntaggedJSON1 variant: no discriminator field.
-instance (style ~ GUntaggedJSON1 opts f, GSerializeRecords style s a) => GSerializeRecords (GUntaggedJSON1 opts f) s (C1 m a) where
+-- | Sum type constructor - GUntagged1 variant: no discriminator field.
+instance (style ~ GUntagged1 opts f, GSerializeRecords style s a) => GSerializeRecords (GUntagged1 opts f) s (C1 m a) where
   gSerializeRecords opts c = gSerializeRecords @style @s opts (unM1 c)
 
-instance (style ~ GTaggedJSON key opts, GSerializeRecords style s a, GSerializeRecords style s b) => GSerializeRecords (GTaggedJSON key opts) s (a :+: b) where
+instance (style ~ GTagged key opts, GSerializeRecords style s a, GSerializeRecords style s b) => GSerializeRecords (GTagged key opts) s (a :+: b) where
   gSerializeRecords opts = \case
     L1 x -> gSerializeRecords @style @s opts x
     R1 x -> gSerializeRecords @style @s opts x
 
-instance (style ~ GTaggedJSON1 key opts f, GSerializeRecords style s a, GSerializeRecords style s b) => GSerializeRecords (GTaggedJSON1 key opts f) s (a :+: b) where
+instance (style ~ GTagged1 key opts f, GSerializeRecords style s a, GSerializeRecords style s b) => GSerializeRecords (GTagged1 key opts f) s (a :+: b) where
   gSerializeRecords opts = \case
     L1 x -> gSerializeRecords @style @s opts x
     R1 x -> gSerializeRecords @style @s opts x
@@ -292,7 +292,7 @@ instance {-# OVERLAPPING #-} (SerializationKind s, KnownSymbol selectorName, Mon
 
 -- * FromJSON deriving
 
-{- | Automatic deriving of `FromJSON` via `GTaggedJSON`.
+{- | Automatic deriving of `FromJSON` via `GTagged`.
 
 `FromJSON` must be present for all sum constructor arguments.
 -}
@@ -300,15 +300,15 @@ genericParseJSON :: forall style a. (Generic a, GParseRecords style (Rep a)) => 
 genericParseJSON opts = withObject "Object" $ \jsonObject ->
   to <$> do
     let context = ParsingContext {expectedTagValue = Nothing, jsonObject}
-    case gParseRecords @style @(Rep a) @GTaggedJSONParam opts context of
+    case gParseRecords @style @(Rep a) @GTaggedParam opts context of
       Just parser -> parser
       Nothing -> error "unreachable"
 
-instance (Generic a, HasTaggedOptions opts, GParseRecords (GTaggedJSON key opts) (Rep a)) => FromJSON (GTaggedJSON key opts a) where
-  parseJSON = coerce (genericParseJSON @(GTaggedJSON key opts) (taggedOptions @opts) :: Value -> Parser a)
+instance (Generic a, HasTaggedOptions opts, GParseRecords (GTagged key opts) (Rep a)) => FromJSON (GTagged key opts a) where
+  parseJSON = coerce (genericParseJSON @(GTagged key opts) (taggedOptions @opts) :: Value -> Parser a)
 
-instance (Generic a, HasTaggedOptions opts, GParseRecords (GUntaggedJSON opts) (Rep a)) => FromJSON (GUntaggedJSON opts a) where
-  parseJSON = coerce (genericParseJSON @(GUntaggedJSON opts) (taggedOptions @opts) :: Value -> Parser a)
+instance (Generic a, HasTaggedOptions opts, GParseRecords (GUntagged opts) (Rep a)) => FromJSON (GUntagged opts a) where
+  parseJSON = coerce (genericParseJSON @(GUntagged opts) (taggedOptions @opts) :: Value -> Parser a)
 
 -- | Values that must be passed along when traversing the generic tree
 data ParsingContext = ParsingContext
@@ -339,12 +339,12 @@ unsafeTaggedParser opts context = do
   show' :: Maybe String -> String
   show' = \case Nothing -> "Nothing"; Just k -> show k
 
--- | Sum type, with tags - GTaggedJSON variant
-instance (style ~ GTaggedJSON key opts, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTaggedJSON key opts) (D1 m a) where
+-- | Sum type, with tags - GTagged variant
+instance (style ~ GTagged key opts, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged key opts) (D1 m a) where
   gParseRecords opts context = Just . fmap M1 $ unsafeTaggedParser @style @key @a opts context
 
--- | Sum type, with tags - GTaggedJSON1 variant
-instance (style ~ GTaggedJSON1 key opts f, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTaggedJSON1 key opts f) (D1 m a) where
+-- | Sum type, with tags - GTagged1 variant
+instance (style ~ GTagged1 key opts f, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged1 key opts f) (D1 m a) where
   gParseRecords opts context = Just . fmap M1 $ unsafeTaggedParser @style @key @a opts context
 
 unsafeUntaggedParser :: forall style (f :: Type -> Type) a. (GParseRecords style f, FromJSON a) => TaggedOptions -> ParsingContext -> Parser (f a)
@@ -352,41 +352,41 @@ unsafeUntaggedParser opts context = case gParseRecords @style @f opts context of
   Just parser -> parser
   Nothing -> error "unreachable"
 
--- | Untagged variant - passes through without looking up a tag field (GUntaggedJSON)
-instance (style ~ GUntaggedJSON opts, GParseRecords style a) => GParseRecords (GUntaggedJSON opts) (D1 m a) where
+-- | Untagged variant - passes through without looking up a tag field (GUntagged)
+instance (style ~ GUntagged opts, GParseRecords style a) => GParseRecords (GUntagged opts) (D1 m a) where
   gParseRecords opts context = Just . fmap M1 $ unsafeUntaggedParser @style @a opts context
 
--- | Untagged variant - passes through without looking up a tag field (GUntaggedJSON1)
-instance (style ~ GUntaggedJSON1 opts f, GParseRecords style a) => GParseRecords (GUntaggedJSON1 opts f) (D1 m a) where
+-- | Untagged variant - passes through without looking up a tag field (GUntagged1)
+instance (style ~ GUntagged1 opts f, GParseRecords style a) => GParseRecords (GUntagged1 opts f) (D1 m a) where
   gParseRecords opts context = Just . fmap M1 $ unsafeUntaggedParser @style @a opts context
 
--- | Sum type constructor - GTaggedJSON variant
-instance (style ~ GTaggedJSON key opts, Constructor m, GParseRecords style a) => GParseRecords (GTaggedJSON key opts) (C1 m a) where
+-- | Sum type constructor - GTagged variant
+instance (style ~ GTagged key opts, Constructor m, GParseRecords style a) => GParseRecords (GTagged key opts) (C1 m a) where
   gParseRecords opts context =
     if context.expectedTagValue == Just (constructorName @m opts)
       then fmap M1 <$> gParseRecords @style @a opts context
       else Nothing
 
--- | Sum type constructor - GTaggedJSON1 variant
-instance (style ~ GTaggedJSON1 key opts f, Constructor m, GParseRecords style a) => GParseRecords (GTaggedJSON1 key opts f) (C1 m a) where
+-- | Sum type constructor - GTagged1 variant
+instance (style ~ GTagged1 key opts f, Constructor m, GParseRecords style a) => GParseRecords (GTagged1 key opts f) (C1 m a) where
   gParseRecords opts context =
     if context.expectedTagValue == Just (constructorName @m opts)
       then fmap M1 <$> gParseRecords @style @a opts context
       else Nothing
 
--- | Sum type constructor - GUntaggedJSON variant: always matches
-instance (style ~ GUntaggedJSON opts, GParseRecords style a) => GParseRecords (GUntaggedJSON opts) (C1 m a) where
+-- | Sum type constructor - GUntagged variant: always matches
+instance (style ~ GUntagged opts, GParseRecords style a) => GParseRecords (GUntagged opts) (C1 m a) where
   gParseRecords opts context = fmap M1 <$> gParseRecords @style @a opts context
 
--- | Sum type constructor - GUntaggedJSON1 variant: always matches
-instance (style ~ GUntaggedJSON1 opts f, GParseRecords style a) => GParseRecords (GUntaggedJSON1 opts f) (C1 m a) where
+-- | Sum type constructor - GUntagged1 variant: always matches
+instance (style ~ GUntagged1 opts f, GParseRecords style a) => GParseRecords (GUntagged1 opts f) (C1 m a) where
   gParseRecords opts context = fmap M1 <$> gParseRecords @style @a opts context
 
-instance (style ~ GTaggedJSON key opts, GParseRecords style a, GParseRecords style b) => GParseRecords (GTaggedJSON key opts) (a :+: b) where
+instance (style ~ GTagged key opts, GParseRecords style a, GParseRecords style b) => GParseRecords (GTagged key opts) (a :+: b) where
   gParseRecords opts context =
     (fmap L1 <$> gParseRecords @style @a opts context) <|> (fmap R1 <$> gParseRecords @style @b opts context)
 
-instance (style ~ GTaggedJSON1 key opts f, GParseRecords style a, GParseRecords style b) => GParseRecords (GTaggedJSON1 key opts f) (a :+: b) where
+instance (style ~ GTagged1 key opts f, GParseRecords style a, GParseRecords style b) => GParseRecords (GTagged1 key opts f) (a :+: b) where
   gParseRecords opts context =
     (fmap L1 <$> gParseRecords @style @a opts context) <|> (fmap R1 <$> gParseRecords @style @b opts context)
 
@@ -429,7 +429,7 @@ instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GParseRecords style (
    where
     selectorKey = fieldKey @selectorName opts
 
--- * FromJSON deriving for GTaggedJSON1 and GUntaggedJSON1 (Generic1 path)
+-- * FromJSON deriving for GTagged1 and GUntagged1 (Generic1 path)
 
 genericParseJSON1 :: forall style (f :: Type -> Type) a. (Generic1 f, FromJSON a, GParseRecords style (Rep1 f)) => TaggedOptions -> Value -> Parser (f a)
 genericParseJSON1 opts = withObject "Object" $ \jsonObject ->
@@ -439,21 +439,15 @@ genericParseJSON1 opts = withObject "Object" $ \jsonObject ->
       Just parser -> parser
       Nothing -> error "unreachable"
 
-genericTaggedParseJSON1 :: forall key opts f a. (Generic1 f, FromJSON a, GParseRecords (GTaggedJSON1 key opts f) (Rep1 f)) => TaggedOptions -> Value -> Parser (GTaggedJSON1 key opts f a)
-genericTaggedParseJSON1 opts = fmap GTaggedJSON1 . genericParseJSON1 @(GTaggedJSON1 key opts f) opts
+instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GTagged1 key opts f) (Rep1 f)) => FromJSON (GTagged1 key opts f a) where
+  parseJSON = coerce (genericParseJSON1 @(GTagged1 key opts f) (taggedOptions @opts) :: Value -> Parser (f a))
 
-genericUntaggedParseJSON1 :: forall opts f a. (Generic1 f, FromJSON a, GParseRecords (GUntaggedJSON1 opts f) (Rep1 f)) => TaggedOptions -> Value -> Parser (GUntaggedJSON1 opts f a)
-genericUntaggedParseJSON1 opts = fmap GUntaggedJSON1 . genericParseJSON1 @(GUntaggedJSON1 opts f) opts
-
-instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GTaggedJSON1 key opts f) (Rep1 f)) => FromJSON (GTaggedJSON1 key opts f a) where
-  parseJSON = genericTaggedParseJSON1 (taggedOptions @opts)
-
-instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GUntaggedJSON1 opts f) (Rep1 f)) => FromJSON (GUntaggedJSON1 opts f a) where
-  parseJSON = genericUntaggedParseJSON1 (taggedOptions @opts)
+instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GUntagged1 opts f) (Rep1 f)) => FromJSON (GUntagged1 opts f a) where
+  parseJSON = coerce (genericParseJSON1 @(GUntagged1 opts f) (taggedOptions @opts) :: Value -> Parser (f a))
 
 -- * ToSchema deriving
 
--- | Set custom properties for the `Schema` derived via `GTaggedJSON`.
+-- | Set custom properties for the `Schema` derived via `GTagged`.
 class SchemaDetails a where
   schemaName :: Maybe Text
   schemaName = Nothing
@@ -474,14 +468,14 @@ class SchemaDetails a where
   schemaTagDescription :: Text -> Maybe Text
   schemaTagDescription = const Nothing
 
-{- | Automatic deriving of `ToSchema` via `GTaggedJSON`.
+{- | Automatic deriving of `ToSchema` via `GTagged`.
 
 `ToSchema` must be present for all sum constructor arguments.
 -}
 genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataName (Rep a), ToJSON a, SchemaDetails a) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
 genericDeclareNamedSchema opts _proxy = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
-  schema <- genSchema @style @(Rep a) (Proxy @GTaggedJSONParam) $ opts & #tagDescription .~ schemaTagDescription @a
+  schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
   pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a $
     schema
       & #type ?~ OpenApiObject
@@ -490,17 +484,17 @@ genericDeclareNamedSchema opts _proxy = do
       & #example .~ fmap toJSON (schemaExample @a)
       & #default .~ fmap toJSON (schemaDefault @a)
 
-instance (style ~ GTaggedJSON key opts, Typeable (style a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema style (Rep a)) => ToSchema (GTaggedJSON key opts a) where
+instance (style ~ GTagged key opts, Typeable (style a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema style (Rep a)) => ToSchema (GTagged key opts a) where
   declareNamedSchema _ = genericDeclareNamedSchema @style (taggedOptions @opts) (Proxy @a)
 
-instance (style ~ GUntaggedJSON opts, Typeable (style a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema style (Rep a)) => ToSchema (GUntaggedJSON opts a) where
+instance (style ~ GUntagged opts, Typeable (style a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema style (Rep a)) => ToSchema (GUntagged opts a) where
   declareNamedSchema _ = genericDeclareNamedSchema @style (taggedOptions @opts) (Proxy @a)
 
 {- | Generically derive a JSON `Schema`.
 
 The `Proxy a` argument and `ToSchema a` method constraint are consumed by
 the `Par1` and `Rec1 Maybe` leaf instances (Generic1 only). For the
-`Generic` path the proxy is `Proxy @GTaggedJSONParam`, which is never
+`Generic` path the proxy is `Proxy @GTaggedParam`, which is never
 inspected because `Rep a` never contains `Par1` or `Rec1` leaves.
 -}
 class GToSchema style (f :: Type -> Type) where
@@ -533,45 +527,45 @@ constructorSchema opts key schema' =
         & #enum ?~ [String constName]
         & #description .~ opts.tagDescription constName
 
--- | Single-constructor GTaggedJSON variant: adds tag info to the schema.
-instance {-# OVERLAPPING #-} (style ~ GTaggedJSON key opts, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTaggedJSON key opts) (D1 _m (C1 m a)) where
+-- | Single-constructor GTagged variant: adds tag info to the schema.
+instance {-# OVERLAPPING #-} (style ~ GTagged key opts, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged key opts) (D1 _m (C1 m a)) where
   genSchema proxy opts = do
     childSchema <- genSchema @style @a proxy opts
     pure $ constructorSchema @m opts (mkTagKey @key) childSchema
 
--- | Single-constructor GTaggedJSON1 variant: adds tag info to the schema.
-instance {-# OVERLAPPING #-} (style ~ GTaggedJSON1 key opts f, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTaggedJSON1 key opts f) (D1 _m (C1 m a)) where
+-- | Single-constructor GTagged1 variant: adds tag info to the schema.
+instance {-# OVERLAPPING #-} (style ~ GTagged1 key opts f, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged1 key opts f) (D1 _m (C1 m a)) where
   genSchema proxy opts = do
     childSchema <- genSchema @style @a proxy opts
     pure $ constructorSchema @m opts (mkTagKey @key) childSchema
 
--- | Single-constructor GUntaggedJSON variant: returns child schema as-is.
-instance {-# OVERLAPPING #-} (style ~ GUntaggedJSON opts, GToSchema style a) => GToSchema (GUntaggedJSON opts) (D1 _m (C1 m a)) where
+-- | Single-constructor GUntagged variant: returns child schema as-is.
+instance {-# OVERLAPPING #-} (style ~ GUntagged opts, GToSchema style a) => GToSchema (GUntagged opts) (D1 _m (C1 m a)) where
   genSchema = genSchema @style @a
 
--- | Single-constructor GUntaggedJSON1 variant: returns child schema as-is.
-instance {-# OVERLAPPING #-} (style ~ GUntaggedJSON1 opts f, GToSchema style a) => GToSchema (GUntaggedJSON1 opts f) (D1 _m (C1 m a)) where
+-- | Single-constructor GUntagged1 variant: returns child schema as-is.
+instance {-# OVERLAPPING #-} (style ~ GUntagged1 opts f, GToSchema style a) => GToSchema (GUntagged1 opts f) (D1 _m (C1 m a)) where
   genSchema = genSchema @style @a
 
--- | Multi-constructor GTaggedJSON variant.
-instance (style ~ GTaggedJSON key opts, m ~ 'MetaCons n f s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTaggedJSON key opts) (C1 m a) where
+-- | Multi-constructor GTagged variant.
+instance (style ~ GTagged key opts, m ~ 'MetaCons n f s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged key opts) (C1 m a) where
   genSchema proxy opts = do
     childSchema <- genSchema @style @a proxy opts
     pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
 
--- | Multi-constructor GTaggedJSON1 variant.
-instance (style ~ GTaggedJSON1 key opts f, m ~ 'MetaCons n fixity s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTaggedJSON1 key opts f) (C1 m a) where
+-- | Multi-constructor GTagged1 variant.
+instance (style ~ GTagged1 key opts f, m ~ 'MetaCons n fixity s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged1 key opts f) (C1 m a) where
   genSchema proxy opts = do
     childSchema <- genSchema @style @a proxy opts
     pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
 
-instance (style ~ GTaggedJSON key opts, GToSchema style a, GToSchema style b) => GToSchema (GTaggedJSON key opts) (a :+: b) where
+instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b) => GToSchema (GTagged key opts) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
     pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
 
-instance (style ~ GTaggedJSON1 key opts f, GToSchema style a, GToSchema style b) => GToSchema (GTaggedJSON1 key opts f) (a :+: b) where
+instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b) => GToSchema (GTagged1 key opts f) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
@@ -627,7 +621,7 @@ instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 (
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
 
--- * ToSchema deriving for GTaggedJSON1 and GUntaggedJSON1 (Generic1 path)
+-- * ToSchema deriving for GTagged1 and GUntagged1 (Generic1 path)
 
 genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyle1 (Rep1 f), GetDataName (Rep1 f), ToJSON b, ToSchema a, SchemaDetails b) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
 genericLiftDeclareNamedSchema opts _proxy = do
@@ -641,10 +635,10 @@ genericLiftDeclareNamedSchema opts _proxy = do
       & #example .~ fmap toJSON (schemaExample @b)
       & #default .~ fmap toJSON (schemaDefault @b)
 
-instance (style ~ GTaggedJSON1 key opts f, Typeable (style a), HasTaggedOptions opts, GToSchema style (Rep1 f), GetDataName (Rep1 f), ToJSON (f a), ToSchema a, SchemaDetails (f a)) => ToSchema (GTaggedJSON1 key opts f a) where
+instance (style ~ GTagged1 key opts f, Typeable (style a), HasTaggedOptions opts, GToSchema style (Rep1 f), GetDataName (Rep1 f), ToJSON (f a), ToSchema a, SchemaDetails (f a)) => ToSchema (GTagged1 key opts f a) where
   declareNamedSchema _ = genericLiftDeclareNamedSchema @style @f (taggedOptions @opts) (Proxy @a)
 
-instance (style ~ GUntaggedJSON1 opts f, Typeable (style a), HasTaggedOptions opts, GToSchema style (Rep1 f), GetDataName (Rep1 f), ToJSON (f a), ToSchema a, SchemaDetails (f a)) => ToSchema (GUntaggedJSON1 opts f a) where
+instance (style ~ GUntagged1 opts f, Typeable (style a), HasTaggedOptions opts, GToSchema style (Rep1 f), GetDataName (Rep1 f), ToJSON (f a), ToSchema a, SchemaDetails (f a)) => ToSchema (GUntagged1 opts f a) where
   declareNamedSchema _ = genericLiftDeclareNamedSchema @style @f (taggedOptions @opts) (Proxy @a)
 
 -- * Internal functions, classes and instances
@@ -679,15 +673,15 @@ driving 'GSerializeRecords', 'GParseRecords', and 'GToSchema' from the
 'Generic' path.  Its instances are never called because @Rep a@ never
 contains 'Par1' or 'Rec1' leaves.
 -}
-data GTaggedJSONParam
+data GTaggedParam
 
-instance ToJSON GTaggedJSONParam where
+instance ToJSON GTaggedParam where
   toJSON = \case {}
 
-instance FromJSON GTaggedJSONParam where
-  parseJSON _ = fail "GTaggedJSONParam: unreachable"
+instance FromJSON GTaggedParam where
+  parseJSON _ = fail "GTaggedParam: unreachable"
 
-instance ToSchema GTaggedJSONParam where
+instance ToSchema GTaggedParam where
   declareNamedSchema _ = pure $ OpenApi.NamedSchema Nothing mempty
 
 {- | Because the `aeson` library has two ways of serializing (either
