@@ -227,12 +227,12 @@ instance (Monoid (SerializationType s), GSerializeRecords style s a, GSerializeR
   gSerializeRecords opts (a :*: b) = gSerializeRecords @style @s opts a <> gSerializeRecords @style @s opts b
 
 instance (Monoid (SerializationType s)) => GSerializeRecords style s U1 where
-  gSerializeRecords _options U1 = mempty
+  gSerializeRecords _ U1 = mempty
 
 -- Rec0 (concrete field) instances --
 
 instance (SerializationKind s, ToKeyMap a) => GSerializeRecords style s (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)) where
-  gSerializeRecords _options (M1 (K1 x)) = mkPairs @s x
+  gSerializeRecords _ (M1 (K1 x)) = mkPairs @s x
 
 instance (SerializationKind s, KnownSymbol selectorName, ToJSON a) => GSerializeRecords style s (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
   gSerializeRecords opts selector = mkPair @s selectorKey selectorVal
@@ -265,7 +265,7 @@ type Generic1WithoutSelectorErrorMessage =
 
 instance (TypeError Generic1WithoutSelectorErrorMessage) => GSerializeRecords style s (S1 ('MetaSel Nothing u s' d) Par1) where
   gSerializeRecords :: TaggedOptions -> S1 ('MetaSel Nothing u s' d) Par1 a -> SerializationType s
-  gSerializeRecords _options = generic1NoSelectorError
+  gSerializeRecords _ = generic1NoSelectorError
 
 instance (SerializationKind s, KnownSymbol selectorName) => GSerializeRecords style s (S1 ('MetaSel ('Just selectorName) u s' d) Par1) where
   gSerializeRecords :: forall a. (ToJSON a) => TaggedOptions -> S1 ('MetaSel ('Just selectorName) u s' d) Par1 a -> SerializationType s
@@ -392,12 +392,12 @@ instance (GParseRecords style a, GParseRecords style b) => GParseRecords style (
     pure $ (:*:) <$> x <*> y
 
 instance GParseRecords style U1 where
-  gParseRecords _options _context = pure $ pure U1
+  gParseRecords _ _ = pure $ pure U1
 
 -- Rec0 (concrete field) instances --
 
 instance (FromJSON a) => GParseRecords style (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)) where
-  gParseRecords _options context = Just $ M1 . K1 <$> parseJSON (Object context.jsonObject)
+  gParseRecords _ context = Just $ M1 . K1 <$> parseJSON (Object context.jsonObject)
 
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName, FromJSON a) => GParseRecords style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
   gParseRecords opts context = Just $ M1 . K1 <$> context.jsonObject .:? selectorKey
@@ -466,7 +466,7 @@ class SchemaDetails a where
 `ToSchema` must be present for all sum constructor arguments.
 -}
 genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataName (Rep a), ToJSON a, SchemaDetails a) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
-genericDeclareNamedSchema opts _proxy = do
+genericDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
   pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a $
@@ -617,7 +617,7 @@ instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 (
 -- * ToSchema deriving for GTagged1 and GUntagged1 (Generic1 path)
 
 genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyle1 (Rep1 f), GetDataName (Rep1 f), ToJSON b, ToSchema a, SchemaDetails b) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
-genericLiftDeclareNamedSchema opts _proxy = do
+genericLiftDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
   pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b $
