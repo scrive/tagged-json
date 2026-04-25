@@ -327,17 +327,17 @@ gParseRecordsOrFail opts context message = case gParseRecords @style @f opts con
 gParseRecordsWithTag :: forall style (f :: Type -> Type) a. (GParseRecords style f, FromJSON a, GetConstructorNames f) => TaggedOptions -> ParsingContext -> Key -> Parser (f a)
 gParseRecordsWithTag opts context tagKey = do
   tagVal <- context.jsonObject .:? tagKey
-  gParseRecordsOrFail @style @f opts context {expectedTagValue = tagVal} $
-    "encountered tag "
-      <> show (Key.toString tagKey)
-      <> " with value "
-      <> show' tagVal
-      <> "; expected one of: "
-      <> intercalate ", " (show . opts.constructorTagModifier <$> getConstructorNames @f)
+  gParseRecordsOrFail @style @f opts context {expectedTagValue = tagVal} (message tagVal)
  where
-  -- TODO: Improve error message
-  show' :: Maybe String -> String
-  show' = \case Nothing -> "Nothing"; Just k -> show k
+  message = \case
+    Nothing -> "no tag with key " <> show (Key.toString tagKey)
+    Just val ->
+      "encountered tag "
+        <> show (Key.toString tagKey)
+        <> " with value "
+        <> show val
+        <> "; expected one of: "
+        <> intercalate ", " (show . opts.constructorTagModifier <$> getConstructorNames @f)
 
 -- | Sum type, with tags - GTagged variant
 instance (style ~ GTagged key opts, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged key opts) (D1 m a) where
