@@ -72,18 +72,7 @@ fixities: []
 
 # Module reexports Fourmolu should know about
 reexports:
-  - module Prelude exports "base" Control.Applicative
-  - module Prelude exports "base" Control.Monad
-  - module Prelude exports "base" Data.Bool
-  - module Prelude exports "base" Data.Eq
   - module Prelude exports "base" Data.Function
-  - module Prelude exports "base" Data.Functor
-  - module Prelude exports "base" Data.List
-  - module Prelude exports "base" Data.Ord
-  - module Prelude exports "base" GHC.Base
-  - module Prelude exports "base" GHC.Num
-  - module Prelude exports "base" GHC.Real
-  - module Prelude exports "optics-core" Optics.Operators
 
 # Modules defined by the current Cabal package for import grouping
-local-modules: []
+local-modules:    []
