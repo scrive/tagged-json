@@ -42,10 +42,10 @@ import Optics hiding (to)
 --   https://github.com/biocad/openapi3/pull/119
 --   https://github.com/erikd/insert-ordered-containers/pull/8
 --
-#if !MIN_VERSION_openapi3(3,2,5)
-import Data.HashMap.Strict.InsOrd qualified as HMSI
-#else
+#if MIN_VERSION_openapi3(3,2,5) && MIN_VERSION_insert_ordered_containers(0,3,0)
 import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
+#else
+import Data.HashMap.Strict.InsOrd qualified as HMSI
 #endif
 
 -- * Serialization options
