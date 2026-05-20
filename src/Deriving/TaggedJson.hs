@@ -1,4 +1,5 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE CPP #-}
 
 module Deriving.TaggedJson (
   GTaggedJSON (..),
@@ -23,7 +24,6 @@ import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types hiding (genericParseJSON, genericToEncoding, genericToJSON)
-import Data.HashMap.Strict.InsOrd qualified as HMSI
 import Data.Kind
 import Data.List (intercalate)
 import Data.Maybe
@@ -36,6 +36,17 @@ import Data.Typeable
 import GHC.Generics
 import GHC.TypeLits
 import Optics hiding (to)
+
+-- This is due to a breaking change introduced in insert-ordered-containers-0.3.0
+-- More info are available here:
+--   https://github.com/biocad/openapi3/pull/119
+--   https://github.com/erikd/insert-ordered-containers/pull/8
+--
+#if MIN_VERSION_openapi3(3,2,5) && MIN_VERSION_insert_ordered_containers(0,3,0)
+import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
+#else
+import Data.HashMap.Strict.InsOrd qualified as HMSI
+#endif
 
 -- * Serialization options
 
