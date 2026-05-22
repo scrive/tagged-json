@@ -1,4 +1,5 @@
-branches:     main
-cabal-check:  False
-doctest:      False
-tests:        True
+branches: main
+cabal-check: False
+doctest: False
+error-unused-packages: False
+tests: True

@@ -3,6 +3,9 @@
 module TestTaggedJson (
   Tagged,
   Untagged,
+  Tagged1,
+  Untagged1,
+  DualPrefixTagged,
 ) where
 
 import Data.Aeson (camelTo2)
@@ -12,9 +15,14 @@ import Data.Proxy
 import Deriving.TaggedJson
 import GHC.TypeLits
 
-data Opts (prefix :: Symbol) (tagKey :: Maybe Symbol)
-type Tagged prefix tagKey = GTaggedJSON (Opts prefix ('Just tagKey))
-type Untagged prefix = GTaggedJSON (Opts prefix 'Nothing)
+snakeCase :: String -> String
+snakeCase = camelTo2 '_'
+
+data Opts (prefix :: Symbol)
+type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
+type Untagged prefix = GUntagged (Opts prefix)
+type Tagged1 prefix tagKey = GTagged1 tagKey (Opts prefix)
+type Untagged1 prefix = GUntagged1 (Opts prefix)
 
 exampleTaggedOptions :: String -> TaggedOptions
 exampleTaggedOptions prefix =
@@ -23,17 +31,23 @@ exampleTaggedOptions prefix =
     , constructorTagModifier = snakeCase . fromJust . stripPrefix prefix
     , datatypeNameModifier = snakeCase
     }
- where
-  snakeCase = camelTo2 '_'
 
-instance (KnownSymbol prefix, KnownSymbol tagKey) => HasTaggedOptions (Opts prefix ('Just tagKey)) where
+instance (KnownSymbol prefix) => HasTaggedOptions (Opts prefix) where
+  taggedOptions = exampleTaggedOptions (symbolVal $ Proxy @prefix)
+
+-- Options type with separate prefixes for fields and constructors.
+
+data DualPrefixOptions (fieldPrefix :: Symbol) (constructorPrefix :: Symbol)
+
+instance
+  (KnownSymbol fp, KnownSymbol cp) =>
+  HasTaggedOptions (DualPrefixOptions fp cp)
+  where
   taggedOptions =
-    (exampleTaggedOptions (symbolVal $ Proxy @prefix))
-      { tagKey = Just (fromString . symbolVal $ Proxy @tagKey)
+    defaultTaggedOptions
+      { fieldLabelModifier = snakeCase . fromJust . stripPrefix (symbolVal (Proxy @fp))
+      , constructorTagModifier = snakeCase . fromJust . stripPrefix (symbolVal (Proxy @cp))
+      , datatypeNameModifier = snakeCase
       }
 
-instance (KnownSymbol prefix) => HasTaggedOptions (Opts prefix 'Nothing) where
-  taggedOptions =
-    (exampleTaggedOptions (symbolVal $ Proxy @prefix))
-      { tagKey = Nothing
-      }
+type DualPrefixTagged fp cp tag = GTagged tag (DualPrefixOptions fp cp)

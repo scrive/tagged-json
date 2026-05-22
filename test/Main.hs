@@ -29,6 +29,8 @@ allTests =
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
+    , testDualPrefix
+    , testGeneric1
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -41,7 +43,7 @@ instance SchemaDetails Unit where
   schemaDescription = Just "Unit type"
   schemaExample = Just MkUnit
   schemaDefault = Just MkUnit
-  schemaCustomize s = s{_schemaDeprecated = Just True}
+  schemaCustomize s = s {_schemaDeprecated = Just True}
 
 data UnitWithTag = MkUnitWithTag
   deriving stock (Eq, Show, Generic)
@@ -190,6 +192,15 @@ instance SchemaDetails InlineSum where
   schemaDescription = Just "Inline Sum type"
   schemaExample = Just $ Inline1 10
 
+-- Sum type where field prefix ("field") differs from constructor prefix ("Con").
+-- Constructors ConA/ConB -> strip "Con" + snakeCase -> "a"/"b"
+-- Field fieldVal         -> strip "field" + snakeCase -> "val"
+data DualPrefixSum
+  = ConA {fieldVal :: Int}
+  | ConB {fieldVal :: Int}
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON) via DualPrefixTagged "field" "Con" "type" DualPrefixSum
+
 data MaybeType = MkMaybeType
   { maybeLow :: Maybe Int
   , maybeHigh :: Maybe Int
@@ -200,6 +211,82 @@ data MaybeType = MkMaybeType
 instance SchemaDetails MaybeType where
   schemaDescription = Just "Maybe type"
   schemaExample = Just $ MkMaybeType (Just 0) Nothing
+
+-- * Polymorphic-field test types
+
+-- | Newtype wrapper with a named field.
+newtype WrapperNamed a = WrapperNamed {wnInner :: a}
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged1 "wn" WrapperNamed a
+
+instance SchemaDetails (WrapperNamed a) where
+  schemaDescription = Just "WrapperNamed"
+
+-- | Product type with a type-parameter field and a concrete field.
+data NamedParam a = NamedParam
+  { npInner :: a
+  , npFixed :: Int
+  }
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged1 "np" NamedParam a
+
+instance SchemaDetails (NamedParam a) where
+  schemaDescription = Just "NamedParam"
+
+{- | Sum type where all constructors carry the type parameter.
+Uses empty field/constructor prefix so the snakeCase of the constructor
+name becomes the tag value (e.g. SumParamA -> "sum_param_a").
+-}
+data SumParam a
+  = SumParamA {sumParamInner :: a}
+  | SumParamB {sumParamInner :: a}
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged1 "" "tag" SumParam a
+
+instance SchemaDetails (SumParam a) where
+  schemaDescription = Just "SumParam"
+
+-- | Type with a 'Maybe a' field.
+newtype WithMaybeParam a = WithMaybeParam {wmpVal :: Maybe a}
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Untagged1 "wmp" WithMaybeParam a
+
+instance SchemaDetails (WithMaybeParam a) where
+  schemaDescription = Just "WithMaybeParam"
+
+-- | Generic1 tests.
+testGeneric1 :: TestTree
+testGeneric1 =
+  testGroup
+    "Generic1 tests"
+    [ testCase "WrapperNamed Int roundtrip" $
+        testEncodeDecode (WrapperNamed (42 :: Int)) "{\"inner\":42}"
+    , testCase "WrapperNamed (Maybe Int) roundtrip" $ do
+        testEncodeDecode (WrapperNamed (Just (7 :: Int))) "{\"inner\":7}"
+        testEncodeDecode (WrapperNamed (Nothing :: Maybe Int)) "{\"inner\":null}"
+    , testCase "NamedParam Int roundtrip" $
+        testEncodeDecode (NamedParam (5 :: Int) 99) "{\"inner\":5,\"fixed\":99}"
+    , testCase "SumParam Int - SumParamA roundtrip" $
+        testEncodeDecode (SumParamA (123 :: Int)) "{\"tag\":\"sum_param_a\",\"sum_param_inner\":123}"
+    , testCase "SumParam Int - SumParamB roundtrip" $
+        testEncodeDecode (SumParamB (7 :: Int)) "{\"tag\":\"sum_param_b\",\"sum_param_inner\":7}"
+    , testCase "WithMaybeParam Int - present" $
+        testEncodeDecode (WithMaybeParam (Just (1 :: Int))) "{\"val\":1}"
+    , testCase "WithMaybeParam Int - absent" $
+        testEncodeDecode (WithMaybeParam (Nothing :: Maybe Int)) "{\"val\":null}"
+    , testCase "WrapperNamed schema" $
+        testToSchema @(WrapperNamed Int)
+          "{\"description\":\"WrapperNamed\",\"properties\":{\"inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"inner\"],\"title\":\"wrapper_named\",\"type\":\"object\"}"
+    , testCase "NamedParam schema" $
+        testToSchema @(NamedParam Int)
+          "{\"description\":\"NamedParam\",\"properties\":{\"fixed\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"inner\",\"fixed\"],\"title\":\"named_param\",\"type\":\"object\"}"
+    , testCase "SumParam schema" $
+        testToSchema @(SumParam Int)
+          "{\"description\":\"SumParam\",\"oneOf\":[{\"properties\":{\"sum_param_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"tag\":{\"enum\":[\"sum_param_a\"],\"type\":\"string\"}},\"required\":[\"tag\",\"sum_param_inner\"],\"title\":\"sum_param_a\",\"type\":\"object\"},{\"properties\":{\"sum_param_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"tag\":{\"enum\":[\"sum_param_b\"],\"type\":\"string\"}},\"required\":[\"tag\",\"sum_param_inner\"],\"title\":\"sum_param_b\",\"type\":\"object\"}],\"title\":\"sum_param\",\"type\":\"object\"}"
+    , testCase "WithMaybeParam schema" $
+        testToSchema @(WithMaybeParam Int)
+          "{\"description\":\"WithMaybeParam\",\"properties\":{\"val\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"title\":\"with_maybe_param\",\"type\":\"object\"}"
+    ]
 
 toFromJsonTests :: TestTree
 toFromJsonTests =
@@ -304,12 +391,12 @@ toSchemaTests =
 data WithNameModifierOption (bool :: Bool)
 
 instance HasTaggedOptions (WithNameModifierOption 'True) where
-  taggedOptions = defaultTaggedOptions{Tagged.datatypeNameModifier = fmap toLower}
+  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = fmap toLower}
 
 instance HasTaggedOptions (WithNameModifierOption 'False) where
-  taggedOptions = defaultTaggedOptions{Tagged.datatypeNameModifier = id}
+  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = id}
 
-type WithNameModifierTaggedJSON bool = GTaggedJSON (WithNameModifierOption bool)
+type WithNameModifierTaggedJSON bool = GUntagged (WithNameModifierOption bool)
 
 newtype UnmodifiedSchemaName = UnmodifiedSchemaName {a :: Int}
   deriving stock (Eq, Show, Generic)
@@ -365,8 +452,8 @@ instance FromJSON CustomData where
   parseJSON = withObject "CustomData" $ \o -> MkCustomData <$> (o .: "v1") <*> (o .: "v2")
 
 instance ToKeyMap CustomData where
-  toSeries MkCustomData{..} = "v1" .= v1 <> "v2" .= v2
-  toPairs MkCustomData{..} = [("v1", toJSON v1), ("v2", toJSON v2)]
+  toSeries MkCustomData {..} = "v1" .= v1 <> "v2" .= v2
+  toPairs MkCustomData {..} = [("v1", toJSON v1), ("v2", toJSON v2)]
 
 instance ToSchema CustomData where
   declareNamedSchema _ = pure $ NamedSchema (Just "CustomData") (mempty & (#description ?~ "CustomData description"))
@@ -409,12 +496,12 @@ testEncodeDecode o s = do
 data OmitNothingOption (bool :: Bool)
 
 instance HasTaggedOptions (OmitNothingOption 'True) where
-  taggedOptions = defaultTaggedOptions{Tagged.omitNothingFields = True}
+  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = True}
 
 instance HasTaggedOptions (OmitNothingOption 'False) where
-  taggedOptions = defaultTaggedOptions{Tagged.omitNothingFields = False}
+  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = False}
 
-type OmitNothingTaggedJSON onf = GTaggedJSON (OmitNothingOption onf)
+type OmitNothingTaggedJSON onf = GUntagged (OmitNothingOption onf)
 
 data OmitNothingFields = OmitNothingFields
   { hello :: Maybe Int
@@ -464,7 +551,7 @@ omittedValue :: Omitted
 omittedValue = MkOmitted 1 True
 
 instance FromJSON Omitted where
-  parseJSON = fmap (.unGTaggedJSON) . parseJSON @OmittedTaggedJSON
+  parseJSON = fmap (.unwrap) . parseJSON @OmittedTaggedJSON
   omittedField = Just omittedValue
 
 testOmittedField :: TestTree
@@ -475,6 +562,20 @@ testOmittedField =
         decode "{\"mandatory\":0}" @?= Just (MkCustomOmitted 0 omittedValue)
     , testCase "ToJSON" $
         encode (MkCustomOmitted 0 omittedValue) @?= "{\"mandatory\":0,\"omitted\":{\"a\":1,\"b\":true}}"
+    ]
+
+testDualPrefix :: TestTree
+testDualPrefix =
+  testGroup
+    "DualPrefix"
+    [ testCase "encode ConA" $
+        encode (ConA 42) @?= "{\"type\":\"a\",\"val\":42}"
+    , testCase "encode ConB" $
+        encode (ConB 0) @?= "{\"type\":\"b\",\"val\":0}"
+    , testCase "decode ConA" $
+        eitherDecode "{\"type\":\"a\",\"val\":42}" @?= Right (ConA 42)
+    , testCase "decode ConB" $
+        eitherDecode "{\"type\":\"b\",\"val\":0}" @?= Right (ConB 0)
     ]
 
 main :: IO ()
