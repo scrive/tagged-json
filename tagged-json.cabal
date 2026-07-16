@@ -56,7 +56,7 @@ library
     -Wno-unticked-promoted-constructors -Woperator-whitespace
 
   build-depends:
-    , aeson                      >=2.0  && <2.3
+    , aeson                      >=2.0  && <2.4
     , base                       >=4.16 && <5
     , insert-ordered-containers
     , openapi3
