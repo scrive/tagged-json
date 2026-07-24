@@ -461,6 +461,34 @@ class SchemaDetails a where
   schemaTagDescription :: Text -> Maybe Text
   schemaTagDescription = const Nothing
 
+{- | Push every schema node's own object @properties@ (and @required@) down into
+the leaves of its @oneOf@, so that each leaf carries the full field set:
+ancestors first, then its own fields.
+
+This is to ensure no node has both @properties@ and a @oneOf@ at the same time.
+While both schemas are semantically equivalent, distributing the @properties@
+over the @oneOf@s makes the generated schema render faithfully in renderers
+such as Redoc: the order of object fields in the rendered page matches the
+order of declaration in the Haskell record.
+-}
+distributePropertiesOverOneOf :: Schema -> Schema
+distributePropertiesOverOneOf = go mempty []
+ where
+  go :: HMSI.InsOrdHashMap Text (OpenApi.Referenced Schema) -> [Text] -> Schema -> Schema
+  go accProps accReq s = case s ^. #oneOf of
+    Nothing ->
+      s
+        & #properties %~ (accProps <>)
+        & #required %~ (accReq <>)
+    Just branches ->
+      s
+        & #properties .~ mempty
+        & #required .~ []
+        & #oneOf
+          ?~ fmap
+            (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
+            branches
+
 {- | Automatic deriving of `ToSchema` via `GTagged`.
 
 `ToSchema` must be present for all sum constructor arguments.
@@ -469,7 +497,7 @@ genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataNa
 genericDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a $
+  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -620,7 +648,7 @@ genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyl
 genericLiftDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b $
+  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b . distributePropertiesOverOneOf $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
