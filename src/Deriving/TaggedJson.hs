@@ -11,6 +11,10 @@ module Deriving.TaggedJson (
   HasTaggedOptions (..),
   TaggedOptions (..),
   defaultTaggedOptions,
+  NameOptions (..),
+  defaultNameOptions,
+  NameStyle (..),
+  applyNameOptions,
   genericParseJSON,
   genericToJSON,
   genericToEncoding,
@@ -33,9 +37,10 @@ import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
+import Data.Char (isUpper, toLower, toUpper)
 import Data.Coerce
 import Data.Kind
-import Data.List (intercalate)
+import Data.List (intercalate, stripPrefix)
 import Data.Maybe
 import Data.OpenApi (OpenApiType (..), Schema (..), ToSchema (..))
 import Data.OpenApi qualified as OpenApi
@@ -60,10 +65,60 @@ import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
 
 -- * Serialization options
 
+{- | How a Haskell name is re-spelled in JSON, once 'NameOptions' has stripped
+any affixes.
+
+'SnakeCase' and 'KebabCase' only ever insert separators, so they are total and
+round-trippable.  'CamelCase' and 'PascalCase' have to recombine words, which
+means they cannot recover the original spelling of a name containing a run of
+capitals - see 'nameWords'.
+-}
+data NameStyle
+  = -- | Leave the name as it is.
+    AsIs
+  | -- | @objectWithTag@ -> @object_with_tag@
+    SnakeCase
+  | -- | @objectWithTag@ -> @object-with-tag@
+    KebabCase
+  | -- | @object_with_tag@ -> @objectWithTag@
+    CamelCase
+  | -- | @object_with_tag@ -> @ObjectWithTag@
+    PascalCase
+  | -- | @ObjectWithTag@ -> @objectwithtag@
+    LowerCase
+  | -- | @ObjectWithTag@ -> @OBJECTWITHTAG@
+    UpperCase
+  deriving stock (Eq, Show)
+
+{- | How to derive the JSON spelling of one class of Haskell names: record
+selectors, constructor names or datatype names.
+
+'prefix' is stripped first, then 'suffix', and 'style' is applied to whatever
+remains.  Stripping is total: an affix that is not present leaves the name
+unchanged.
+-}
+data NameOptions = NameOptions
+  { prefix :: String
+  -- ^ stripped from the start of the name, when present
+  , suffix :: String
+  -- ^ stripped from the end of the name, when present
+  , style :: NameStyle
+  }
+  deriving stock (Eq, Show)
+
+-- | Strip nothing, change nothing.
+defaultNameOptions :: NameOptions
+defaultNameOptions =
+  NameOptions
+    { prefix = ""
+    , suffix = ""
+    , style = AsIs
+    }
+
 data TaggedOptions = TaggedOptions
-  { fieldLabelModifier :: String -> String
-  , constructorTagModifier :: String -> String
-  , datatypeNameModifier :: String -> String
+  { fieldLabel :: NameOptions
+  , constructorTag :: NameOptions
+  , datatypeName :: NameOptions
   , omitNothingFields :: Bool
   -- ^ only affects the ToKeyMap, ToJSON instances
   , tagDescription :: Text -> Maybe Text
@@ -73,12 +128,67 @@ data TaggedOptions = TaggedOptions
 defaultTaggedOptions :: TaggedOptions
 defaultTaggedOptions =
   TaggedOptions
-    { fieldLabelModifier = id
-    , constructorTagModifier = id
-    , datatypeNameModifier = id
+    { fieldLabel = defaultNameOptions
+    , constructorTag = defaultNameOptions
+    , datatypeName = defaultNameOptions
     , omitNothingFields = False
     , tagDescription = const Nothing
     }
+
+-- | Derive the JSON spelling of a Haskell name.
+applyNameOptions :: NameOptions -> String -> String
+applyNameOptions opts = applyNameStyle opts.style . dropSuffix opts.suffix . dropPrefix opts.prefix
+ where
+  dropPrefix :: String -> String -> String
+  dropPrefix affix name = fromMaybe name $ stripPrefix affix name
+
+  dropSuffix :: String -> String -> String
+  dropSuffix affix name = maybe name reverse . stripPrefix (reverse affix) $ reverse name
+
+applyNameStyle :: NameStyle -> String -> String
+applyNameStyle = \case
+  AsIs -> id
+  SnakeCase -> camelTo2 '_'
+  KebabCase -> camelTo2 '-'
+  CamelCase -> camelCase
+  PascalCase -> pascalCase
+  LowerCase -> fmap toLower
+  UpperCase -> fmap toUpper
+
+{- | Split a name into words on @_@, @-@ and lower-to-upper boundaries.
+
+A run of capitals counts as a single word, so @HTTPServer@ splits into
+@["HTTPServer"]@ rather than @["HTTP", "Server"]@.
+-}
+nameWords :: String -> [String]
+nameWords = filter (not . null) . go ""
+ where
+  go :: String -> String -> [String]
+  go acc = \case
+    [] -> [reverse acc]
+    c : cs
+      | c == '_' || c == '-' -> reverse acc : go "" cs
+      | isUpper c, followsLower acc -> reverse acc : go [c] cs
+      | otherwise -> go (c : acc) cs
+
+  -- `acc` is reversed, so its head is the previously consumed character.
+  followsLower :: String -> Bool
+  followsLower = \case
+    previous : _ -> not $ isUpper previous
+    [] -> False
+
+pascalCase :: String -> String
+pascalCase = concatMap capitalize . nameWords
+ where
+  capitalize :: String -> String
+  capitalize = \case
+    [] -> []
+    c : cs -> toUpper c : fmap toLower cs
+
+camelCase :: String -> String
+camelCase name = case pascalCase name of
+  [] -> []
+  c : cs -> toLower c : cs
 
 class HasTaggedOptions a where
   taggedOptions :: TaggedOptions
@@ -337,7 +447,7 @@ gParseRecordsWithTag opts context tagKey = do
         <> " with value "
         <> show val
         <> "; expected one of: "
-        <> intercalate ", " (show . opts.constructorTagModifier <$> getConstructorNames @f)
+        <> intercalate ", " (show . applyNameOptions opts.constructorTag <$> getConstructorNames @f)
 
 -- | Sum type, with tags - GTagged variant
 instance (style ~ GTagged key opts, GParseRecords style a, GetConstructorNames a, KnownSymbol key) => GParseRecords (GTagged key opts) (D1 m a) where
@@ -495,7 +605,7 @@ distributePropertiesOverOneOf = go mempty []
 -}
 genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataName (Rep a), ToJSON a, SchemaDetails a) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
 genericDeclareNamedSchema opts _ = do
-  let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
+  let name = fromMaybe (T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
   pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
     schema
@@ -526,7 +636,7 @@ instance (GToSchema style a) => GToSchema style (D1 m a) where
   genSchema = genSchema @style @a
 
 constructorName :: forall (m :: Meta). (Constructor m) => TaggedOptions -> String
-constructorName opts = opts.constructorTagModifier $ conName (metaInfo @m)
+constructorName opts = applyNameOptions opts.constructorTag $ conName (metaInfo @m)
 
 constructorSchema :: forall (m :: Meta). (Constructor m) => TaggedOptions -> Key -> Schema -> Schema
 constructorSchema opts key schema' =
@@ -646,7 +756,7 @@ instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 (
 
 genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyle1 (Rep1 f), GetDataName (Rep1 f), ToJSON b, ToSchema a, SchemaDetails b) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
 genericLiftDeclareNamedSchema opts _ = do
-  let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
+  let name = fromMaybe (T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
   pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b . distributePropertiesOverOneOf $
     schema
@@ -672,7 +782,7 @@ mkTagPair opts = mkPair @s (mkTagKey @key) (T.pack $ constructorName @m opts)
 
 -- | Derive the JSON key for a named selector field given a set of options.
 fieldKey :: forall selectorName. (KnownSymbol selectorName) => TaggedOptions -> Key
-fieldKey opts = Key.fromString . opts.fieldLabelModifier $ symbolVal (Proxy @selectorName)
+fieldKey opts = Key.fromString . applyNameOptions opts.fieldLabel $ symbolVal (Proxy @selectorName)
 
 {- | Apply a default value from 'omittedField' when the key is absent, or
 run the given parser otherwise.

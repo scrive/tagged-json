@@ -8,15 +8,16 @@ module TestTaggedJson (
   DualPrefixTagged,
 ) where
 
-import Data.Aeson (camelTo2)
-import Data.List (stripPrefix)
-import Data.Maybe (fromJust)
 import Data.Proxy
 import Deriving.TaggedJson
 import GHC.TypeLits
 
-snakeCase :: String -> String
-snakeCase = camelTo2 '_'
+-- | Strip @affix@ from the start of a name, then snake_case what remains.
+strippedSnakeCase :: String -> NameOptions
+strippedSnakeCase affix = defaultNameOptions {prefix = affix, style = SnakeCase}
+
+snakeCase :: NameOptions
+snakeCase = defaultNameOptions {style = SnakeCase}
 
 data Opts (prefix :: Symbol)
 type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
@@ -25,11 +26,11 @@ type Tagged1 prefix tagKey = GTagged1 tagKey (Opts prefix)
 type Untagged1 prefix = GUntagged1 (Opts prefix)
 
 exampleTaggedOptions :: String -> TaggedOptions
-exampleTaggedOptions prefix =
+exampleTaggedOptions affix =
   defaultTaggedOptions
-    { fieldLabelModifier = snakeCase . fromJust . stripPrefix prefix
-    , constructorTagModifier = snakeCase . fromJust . stripPrefix prefix
-    , datatypeNameModifier = snakeCase
+    { fieldLabel = strippedSnakeCase affix
+    , constructorTag = strippedSnakeCase affix
+    , datatypeName = snakeCase
     }
 
 instance (KnownSymbol prefix) => HasTaggedOptions (Opts prefix) where
@@ -45,9 +46,9 @@ instance
   where
   taggedOptions =
     defaultTaggedOptions
-      { fieldLabelModifier = snakeCase . fromJust . stripPrefix (symbolVal (Proxy @fp))
-      , constructorTagModifier = snakeCase . fromJust . stripPrefix (symbolVal (Proxy @cp))
-      , datatypeNameModifier = snakeCase
+      { fieldLabel = strippedSnakeCase (symbolVal (Proxy @fp))
+      , constructorTag = strippedSnakeCase (symbolVal (Proxy @cp))
+      , datatypeName = snakeCase
       }
 
 type DualPrefixTagged fp cp tag = GTagged tag (DualPrefixOptions fp cp)

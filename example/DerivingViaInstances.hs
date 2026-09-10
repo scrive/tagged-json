@@ -5,9 +5,6 @@ module DerivingViaInstances (
   Untagged,
 ) where
 
-import Data.Aeson (camelTo2)
-import Data.List (stripPrefix)
-import Data.Maybe (fromJust)
 import Data.Proxy
 import Deriving.TaggedJson
 import GHC.TypeLits
@@ -16,16 +13,18 @@ data Opts (prefix :: Symbol)
 type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
 type Untagged prefix = GUntagged (Opts prefix)
 
+-- | Strip @affix@ from the start of a name, then snake_case what remains.
+strippedSnakeCase :: String -> NameOptions
+strippedSnakeCase affix = defaultNameOptions {prefix = affix, style = SnakeCase}
+
 exampleTaggedOptions :: String -> TaggedOptions
-exampleTaggedOptions prefix =
+exampleTaggedOptions affix =
   defaultTaggedOptions
-    { fieldLabelModifier = snakeCase . fromJust . stripPrefix prefix
-    , constructorTagModifier = snakeCase . fromJust . stripPrefix prefix
-    , datatypeNameModifier = snakeCase
+    { fieldLabel = strippedSnakeCase affix
+    , constructorTag = strippedSnakeCase affix
+    , datatypeName = defaultNameOptions {style = SnakeCase}
     , omitNothingFields = True
     }
- where
-  snakeCase = camelTo2 '_'
 
 instance (KnownSymbol prefix) => HasTaggedOptions (Opts prefix) where
   taggedOptions = exampleTaggedOptions (symbolVal $ Proxy @prefix)

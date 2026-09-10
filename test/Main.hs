@@ -4,7 +4,6 @@ module Main where
 
 import Data.Aeson
 import Data.ByteString.Lazy (ByteString)
-import Data.Char
 import Data.Int
 import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
 import Data.OpenApi.Declare
@@ -31,6 +30,7 @@ allTests =
     , testOmittedField
     , testDualPrefix
     , testGeneric1
+    , testNameOptions
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -386,15 +386,15 @@ toSchemaTests =
         testToSchema @MaybeType "{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"title\":\"maybe_type\",\"type\":\"object\"}"
     ]
 
--- Testing datatypeNameModifier and schemaName
+-- Testing datatypeName and schemaName
 
 data WithNameModifierOption (bool :: Bool)
 
 instance HasTaggedOptions (WithNameModifierOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = fmap toLower}
+  taggedOptions = defaultTaggedOptions {Tagged.datatypeName = defaultNameOptions {Tagged.style = LowerCase}}
 
 instance HasTaggedOptions (WithNameModifierOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = id}
+  taggedOptions = defaultTaggedOptions {Tagged.datatypeName = defaultNameOptions}
 
 type WithNameModifierTaggedJSON bool = GUntagged (WithNameModifierOption bool)
 
@@ -577,6 +577,65 @@ testDualPrefix =
     , testCase "decode ConB" $
         eitherDecode "{\"type\":\"b\",\"val\":0}" @?= Right (ConB 0)
     ]
+
+-- Testing NameOptions
+
+{- | 'applyNameOptions' strips the prefix, then the suffix, then applies the
+style to what remains.
+-}
+testNameOptions :: TestTree
+testNameOptions =
+  testGroup
+    "NameOptions"
+    [ testGroup
+        "NameStyle"
+        [ testCase "AsIs" $ applyStyle AsIs "objectWithTag" @?= "objectWithTag"
+        , testCase "SnakeCase" $ do
+            applyStyle SnakeCase "objectWithTag" @?= "object_with_tag"
+            -- digits are not treated as word boundaries
+            applyStyle SnakeCase "SumProduct1" @?= "sum_product1"
+        , testCase "KebabCase" $
+            applyStyle KebabCase "objectWithTag" @?= "object-with-tag"
+        , testCase "CamelCase" $ do
+            applyStyle CamelCase "object_with_tag" @?= "objectWithTag"
+            applyStyle CamelCase "object-with-tag" @?= "objectWithTag"
+            applyStyle CamelCase "ObjectWithTag" @?= "objectWithTag"
+        , testCase "PascalCase" $ do
+            applyStyle PascalCase "object_with_tag" @?= "ObjectWithTag"
+            applyStyle PascalCase "objectWithTag" @?= "ObjectWithTag"
+        , testCase "LowerCase" $ applyStyle LowerCase "ObjectWithTag" @?= "objectwithtag"
+        , testCase "UpperCase" $ applyStyle UpperCase "ObjectWithTag" @?= "OBJECTWITHTAG"
+        , testCase "runs of capitals are a single word" $ do
+            -- documented limitation: CamelCase and PascalCase cannot recover
+            -- the original spelling of an acronym
+            applyStyle SnakeCase "HTTPServer" @?= "http_server"
+            applyStyle PascalCase "HTTPServer" @?= "Httpserver"
+        ]
+    , testGroup
+        "affixes"
+        [ testCase "prefix is stripped" $
+            applyNameOptions defaultNameOptions {prefix = "pt"} "ptX" @?= "X"
+        , testCase "suffix is stripped" $
+            applyNameOptions defaultNameOptions {suffix = "Field"} "xField" @?= "x"
+        , testCase "stripping is total" $ do
+            applyNameOptions defaultNameOptions {prefix = "zz"} "ptX" @?= "ptX"
+            applyNameOptions defaultNameOptions {suffix = "zz"} "ptX" @?= "ptX"
+        , testCase "prefix is stripped before the suffix" $
+            applyNameOptions defaultNameOptions {prefix = "ab", suffix = "bc"} "abc" @?= "c"
+        , testCase "affixes are stripped before the style is applied" $
+            -- stripping after snake_casing would leave "pt_x" unmatched
+            applyNameOptions defaultNameOptions {prefix = "pt", style = SnakeCase} "ptXCoord"
+              @?= "x_coord"
+        , testCase "prefix, suffix and style together" $
+            applyNameOptions
+              defaultNameOptions {prefix = "get", suffix = "Value", style = SnakeCase}
+              "getUserIdValue"
+              @?= "user_id"
+        ]
+    ]
+ where
+  applyStyle :: NameStyle -> String -> String
+  applyStyle s = applyNameOptions defaultNameOptions {style = s}
 
 main :: IO ()
 main = defaultMain allTests

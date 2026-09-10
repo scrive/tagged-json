@@ -14,7 +14,8 @@ It is built around `DerivingVia` and one exported module: `Deriving.TaggedJson`.
   - `ToKeyMap` (helper class used by the generic JSON encoder)
 - Flat object encoding (no extra wrapper nesting for constructors/newtypes)
 - Explicit sum tags (`tagKey`) for unambiguous sum decoding
-- Configurable field/constructor/datatype name modifiers
+- Configurable field/constructor/datatype naming, via a closed set of
+  `NameStyle`s plus a prefix/suffix to strip (`NameOptions`)
 - Optional omission of `Nothing` fields during encoding
 - Schema customization via `SchemaDetails`
 
