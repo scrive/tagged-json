@@ -31,7 +31,11 @@ source-repository head
   location: https://github.com/scrive/tagged-json.git
 
 library
-  exposed-modules:    Deriving.TaggedJson
+  exposed-modules:
+    Deriving.TaggedJson
+    Templating.TaggedJson
+
+  other-modules:      TaggedJson.Internal
   hs-source-dirs:     src
   default-language:   GHC2021
   default-extensions:
@@ -61,7 +65,9 @@ library
     , insert-ordered-containers
     , openapi3
     , optics
+    , template-haskell           >=2.18 && <2.24
     , text
+    , th-abstraction             >=0.5  && <0.8
 
 executable tagged-json-example
   main-is:          Main.hs
@@ -70,6 +76,7 @@ executable tagged-json-example
     DerivingVia
     DerivingViaInstances
     GenericInstances
+    Templating
 
   default-language: GHC2021
   ghc-options:      -Wall
@@ -84,7 +91,10 @@ test-suite tagged-json-test
   type:               exitcode-stdio-1.0
   main-is:            Main.hs
   hs-source-dirs:     test
-  other-modules:      TestTaggedJson
+  other-modules:
+    TestTaggedJson
+    TestTemplating
+
   default-language:   GHC2021
   default-extensions:
     DataKinds

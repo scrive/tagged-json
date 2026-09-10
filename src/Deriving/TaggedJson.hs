@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE CPP #-}
 
 module Deriving.TaggedJson (
   GTagged (..),
@@ -35,14 +34,12 @@ where
 
 import Control.Applicative
 import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
-import Data.Char (isUpper, toLower, toUpper)
 import Data.Coerce
 import Data.Kind
-import Data.List (intercalate, stripPrefix)
+import Data.List (intercalate)
 import Data.Maybe
-import Data.OpenApi (OpenApiType (..), Schema (..), ToSchema (..))
+import Data.OpenApi (Schema (..), ToSchema (..))
 import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare
 import Data.Text (Text)
@@ -51,144 +48,9 @@ import Data.Typeable
 import GHC.Generics
 import GHC.TypeLits
 import Optics hiding (to)
-
--- This is due to a breaking change introduced in insert-ordered-containers-0.3.0
--- More info are available here:
---   https://github.com/biocad/openapi3/pull/119
---   https://github.com/erikd/insert-ordered-containers/pull/8
---
-#if !MIN_VERSION_openapi3(3,2,5)
-import Data.HashMap.Strict.InsOrd qualified as HMSI
-#else
-import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
-#endif
+import TaggedJson.Internal
 
 -- * Serialization options
-
-{- | How a Haskell name is re-spelled in JSON, once 'NameOptions' has stripped
-any affixes.
-
-'SnakeCase' and 'KebabCase' only ever insert separators, so they are total and
-round-trippable.  'CamelCase' and 'PascalCase' have to recombine words, which
-means they cannot recover the original spelling of a name containing a run of
-capitals - see 'nameWords'.
--}
-data NameStyle
-  = -- | Leave the name as it is.
-    AsIs
-  | -- | @objectWithTag@ -> @object_with_tag@
-    SnakeCase
-  | -- | @objectWithTag@ -> @object-with-tag@
-    KebabCase
-  | -- | @object_with_tag@ -> @objectWithTag@
-    CamelCase
-  | -- | @object_with_tag@ -> @ObjectWithTag@
-    PascalCase
-  | -- | @ObjectWithTag@ -> @objectwithtag@
-    LowerCase
-  | -- | @ObjectWithTag@ -> @OBJECTWITHTAG@
-    UpperCase
-  deriving stock (Eq, Show)
-
-{- | How to derive the JSON spelling of one class of Haskell names: record
-selectors, constructor names or datatype names.
-
-'prefix' is stripped first, then 'suffix', and 'style' is applied to whatever
-remains.  Stripping is total: an affix that is not present leaves the name
-unchanged.
--}
-data NameOptions = NameOptions
-  { prefix :: String
-  -- ^ stripped from the start of the name, when present
-  , suffix :: String
-  -- ^ stripped from the end of the name, when present
-  , style :: NameStyle
-  }
-  deriving stock (Eq, Show)
-
--- | Strip nothing, change nothing.
-defaultNameOptions :: NameOptions
-defaultNameOptions =
-  NameOptions
-    { prefix = ""
-    , suffix = ""
-    , style = AsIs
-    }
-
-data TaggedOptions = TaggedOptions
-  { fieldLabel :: NameOptions
-  , constructorTag :: NameOptions
-  , datatypeName :: NameOptions
-  , omitNothingFields :: Bool
-  -- ^ only affects the ToKeyMap, ToJSON instances
-  , tagDescription :: Text -> Maybe Text
-  }
-  deriving stock (Generic)
-
-defaultTaggedOptions :: TaggedOptions
-defaultTaggedOptions =
-  TaggedOptions
-    { fieldLabel = defaultNameOptions
-    , constructorTag = defaultNameOptions
-    , datatypeName = defaultNameOptions
-    , omitNothingFields = False
-    , tagDescription = const Nothing
-    }
-
--- | Derive the JSON spelling of a Haskell name.
-applyNameOptions :: NameOptions -> String -> String
-applyNameOptions opts = applyNameStyle opts.style . dropSuffix opts.suffix . dropPrefix opts.prefix
- where
-  dropPrefix :: String -> String -> String
-  dropPrefix affix name = fromMaybe name $ stripPrefix affix name
-
-  dropSuffix :: String -> String -> String
-  dropSuffix affix name = maybe name reverse . stripPrefix (reverse affix) $ reverse name
-
-applyNameStyle :: NameStyle -> String -> String
-applyNameStyle = \case
-  AsIs -> id
-  SnakeCase -> camelTo2 '_'
-  KebabCase -> camelTo2 '-'
-  CamelCase -> camelCase
-  PascalCase -> pascalCase
-  LowerCase -> fmap toLower
-  UpperCase -> fmap toUpper
-
-{- | Split a name into words on @_@, @-@ and lower-to-upper boundaries.
-
-A run of capitals counts as a single word, so @HTTPServer@ splits into
-@["HTTPServer"]@ rather than @["HTTP", "Server"]@.
--}
-nameWords :: String -> [String]
-nameWords = filter (not . null) . go ""
- where
-  go :: String -> String -> [String]
-  go acc = \case
-    [] -> [reverse acc]
-    c : cs
-      | c == '_' || c == '-' -> reverse acc : go "" cs
-      | isUpper c, followsLower acc -> reverse acc : go [c] cs
-      | otherwise -> go (c : acc) cs
-
-  -- `acc` is reversed, so its head is the previously consumed character.
-  followsLower :: String -> Bool
-  followsLower = \case
-    previous : _ -> not $ isUpper previous
-    [] -> False
-
-pascalCase :: String -> String
-pascalCase = concatMap capitalize . nameWords
- where
-  capitalize :: String -> String
-  capitalize = \case
-    [] -> []
-    c : cs -> toUpper c : fmap toLower cs
-
-camelCase :: String -> String
-camelCase name = case pascalCase name of
-  [] -> []
-  c : cs -> toLower c : cs
 
 class HasTaggedOptions a where
   taggedOptions :: TaggedOptions
@@ -212,21 +74,6 @@ newtype GUntagged opts a = GUntagged {unwrap :: a}
 newtype GUntagged1 opts f a = GUntagged1 {unwrap :: f a}
 
 -- * ToJSON deriving
-
-{- | Class `ToKeyMap` is used to produce a key-value map out of an object.
-
-It is very similar to `ToJSON`, with the difference that it produces a key-value map,
-instead of Aeson.Value, which is a more general type. This allows us to add tags
-to the map, which would not always be possible with Aeson.Value.
-
-`ToKeyMap` must be present for all sum constructor arguments to derive
-`ToJSON` via `GTagged`.
-
-`ToKeyMap` Can be automatically derived via `GTagged`.
--}
-class ToKeyMap a where
-  toPairs :: a -> [Pair]
-  toSeries :: a -> Series
 
 -- GTagged instances
 
@@ -550,70 +397,17 @@ instance (Generic1 f, FromJSON a, HasTaggedOptions opts, GParseRecords (GUntagge
 
 -- * ToSchema deriving
 
--- | Set custom properties for the `Schema` derived via `GTagged`.
-class SchemaDetails a where
-  schemaName :: Maybe Text
-  schemaName = Nothing
-
-  schemaDescription :: Maybe Text
-  schemaDescription = Nothing
-
-  schemaExample :: Maybe a
-  schemaExample = Nothing
-
-  schemaDefault :: Maybe a
-  schemaDefault = Nothing
-
-  -- | Modify the derived `Schema` arbitrarily.
-  schemaCustomize :: Schema -> Schema
-  schemaCustomize = id
-
-  schemaTagDescription :: Text -> Maybe Text
-  schemaTagDescription = const Nothing
-
-{- | Push every schema node's own object @properties@ (and @required@) down into
-the leaves of its @oneOf@, so that each leaf carries the full field set:
-ancestors first, then its own fields.
-
-This is to ensure no node has both @properties@ and a @oneOf@ at the same time.
-While both schemas are semantically equivalent, distributing the @properties@
-over the @oneOf@s makes the generated schema render faithfully in renderers
-such as Redoc: the order of object fields in the rendered page matches the
-order of declaration in the Haskell record.
--}
-distributePropertiesOverOneOf :: Schema -> Schema
-distributePropertiesOverOneOf = go mempty []
- where
-  go :: HMSI.InsOrdHashMap Text (OpenApi.Referenced Schema) -> [Text] -> Schema -> Schema
-  go accProps accReq s = case s ^. #oneOf of
-    Nothing ->
-      s
-        & #properties %~ (accProps <>)
-        & #required %~ (accReq <>)
-    Just branches ->
-      s
-        & #properties .~ mempty
-        & #required .~ []
-        & #oneOf
-          ?~ fmap
-            (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
-            branches
-
 {- | Automatic deriving of `ToSchema` via `GTagged`.
 
 `ToSchema` must be present for all sum constructor arguments.
 -}
 genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataName (Rep a), ToJSON a, SchemaDetails a) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
-genericDeclareNamedSchema opts _ = do
-  let name = fromMaybe (T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep a)) (schemaName @a)
-  schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
-    schema
-      & #type ?~ OpenApiObject
-      & #title ?~ name
-      & #description .~ schemaDescription @a
-      & #example .~ fmap toJSON (schemaExample @a)
-      & #default .~ fmap toJSON (schemaDefault @a)
+genericDeclareNamedSchema opts _ =
+  taggedNamedSchema @a derivedName
+    <$> genSchema @style @(Rep a) (Proxy @GTaggedParam) opts (schemaTagDescription @a)
+ where
+  derivedName :: Text
+  derivedName = T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep a)
 
 instance (style ~ GTagged key opts, Typeable (style a), HasTaggedOptions opts, SchemaDetails a, ToJSON a, GetDataName (Rep a), GToSchema style (Rep a)) => ToSchema (GTagged key opts a) where
   declareNamedSchema _ = genericDeclareNamedSchema @style (taggedOptions @opts) (Proxy @a)
@@ -627,9 +421,12 @@ The `Proxy a` argument and `ToSchema a` method constraint are consumed by
 the `Par1` and `Rec1 Maybe` leaf instances (Generic1 only). For the
 `Generic` path the proxy is `Proxy @GTaggedParam`, which is never
 inspected because `Rep a` never contains `Par1` or `Rec1` leaves.
+
+The `TagDescription` is threaded separately from the `TaggedOptions`: it comes
+from `schemaTagDescription` on the type being derived, not from the options.
 -}
 class GToSchema style (f :: Type -> Type) where
-  genSchema :: (ToSchema a) => Proxy a -> TaggedOptions -> Declare (OpenApi.Definitions Schema) Schema
+  genSchema :: (ToSchema a) => Proxy a -> TaggedOptions -> TagDescription -> Declare (OpenApi.Definitions Schema) Schema
 
 -- | Sum type, with tags
 instance (GToSchema style a) => GToSchema style (D1 m a) where
@@ -638,37 +435,19 @@ instance (GToSchema style a) => GToSchema style (D1 m a) where
 constructorName :: forall (m :: Meta). (Constructor m) => TaggedOptions -> String
 constructorName opts = applyNameOptions opts.constructorTag $ conName (metaInfo @m)
 
-constructorSchema :: forall (m :: Meta). (Constructor m) => TaggedOptions -> Key -> Schema -> Schema
-constructorSchema opts key schema' =
-  schema'
-    & #type ?~ OpenApiObject
-    & #title ?~ constName
-    & over #required (tagKeyStr :)
-    & over #properties (HMSI.union $ HMSI.singleton tagKeyStr tagSchema)
- where
-  tagKeyStr :: Text
-  tagKeyStr = Key.toText key
-  constName :: Text
-  constName = T.pack $ constructorName @m opts
-  tagSchema :: OpenApi.Referenced Schema
-  tagSchema =
-    OpenApi.Inline $
-      mempty
-        & #type ?~ OpenApiString
-        & #enum ?~ [String constName]
-        & #description .~ opts.tagDescription constName
+-- | `constructorSchema` for a `Generic` constructor.
+genConstructorSchema :: forall (m :: Meta). (Constructor m) => TaggedOptions -> TagDescription -> Key -> Schema -> Schema
+genConstructorSchema opts = constructorSchema (T.pack $ constructorName @m opts)
 
 -- | Single-constructor GTagged variant: adds tag info to the schema.
 instance {-# OVERLAPPING #-} (style ~ GTagged key opts, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged key opts) (D1 _m (C1 m a)) where
-  genSchema proxy opts = do
-    childSchema <- genSchema @style @a proxy opts
-    pure $ constructorSchema @m opts (mkTagKey @key) childSchema
+  genSchema proxy opts tagDesc =
+    genConstructorSchema @m opts tagDesc (mkTagKey @key) <$> genSchema @style @a proxy opts tagDesc
 
 -- | Single-constructor GTagged1 variant: adds tag info to the schema.
 instance {-# OVERLAPPING #-} (style ~ GTagged1 key opts f, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged1 key opts f) (D1 _m (C1 m a)) where
-  genSchema proxy opts = do
-    childSchema <- genSchema @style @a proxy opts
-    pure $ constructorSchema @m opts (mkTagKey @key) childSchema
+  genSchema proxy opts tagDesc =
+    genConstructorSchema @m opts tagDesc (mkTagKey @key) <$> genSchema @style @a proxy opts tagDesc
 
 -- | Single-constructor GUntagged variant: returns child schema as-is.
 instance {-# OVERLAPPING #-} (style ~ GUntagged opts, GToSchema style a) => GToSchema (GUntagged opts) (D1 _m (C1 m a)) where
@@ -680,91 +459,85 @@ instance {-# OVERLAPPING #-} (style ~ GUntagged1 opts f, GToSchema style a) => G
 
 -- | Multi-constructor GTagged variant.
 instance (style ~ GTagged key opts, m ~ 'MetaCons n f s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged key opts) (C1 m a) where
-  genSchema proxy opts = do
-    childSchema <- genSchema @style @a proxy opts
-    pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
+  genSchema proxy opts tagDesc = do
+    childSchema <- genSchema @style @a proxy opts tagDesc
+    pure $ mempty & #oneOf ?~ [OpenApi.Inline $ genConstructorSchema @m opts tagDesc (mkTagKey @key) childSchema]
 
 -- | Multi-constructor GTagged1 variant.
 instance (style ~ GTagged1 key opts f, m ~ 'MetaCons n fixity s, Constructor m, GToSchema style a, KnownSymbol key) => GToSchema (GTagged1 key opts f) (C1 m a) where
-  genSchema proxy opts = do
-    childSchema <- genSchema @style @a proxy opts
-    pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
+  genSchema proxy opts tagDesc = do
+    childSchema <- genSchema @style @a proxy opts tagDesc
+    pure $ mempty & #oneOf ?~ [OpenApi.Inline $ genConstructorSchema @m opts tagDesc (mkTagKey @key) childSchema]
 
 instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b) => GToSchema (GTagged key opts) (a :+: b) where
-  genSchema proxy opts = do
-    schemaL <- genSchema @style @a proxy opts
-    schemaR <- genSchema @style @b proxy opts
+  genSchema proxy opts tagDesc = do
+    schemaL <- genSchema @style @a proxy opts tagDesc
+    schemaR <- genSchema @style @b proxy opts tagDesc
     pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
 
 instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b) => GToSchema (GTagged1 key opts f) (a :+: b) where
-  genSchema proxy opts = do
-    schemaL <- genSchema @style @a proxy opts
-    schemaR <- genSchema @style @b proxy opts
+  genSchema proxy opts tagDesc = do
+    schemaL <- genSchema @style @a proxy opts tagDesc
+    schemaR <- genSchema @style @b proxy opts tagDesc
     pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
 
 instance (GToSchema style a, GToSchema style b) => GToSchema style (a :*: b) where
-  genSchema proxy opts = do
-    schemaA <- genSchema @style @a proxy opts
-    schemaB <- genSchema @style @b proxy opts
+  genSchema proxy opts tagDesc = do
+    schemaA <- genSchema @style @a proxy opts tagDesc
+    schemaB <- genSchema @style @b proxy opts tagDesc
     pure $ schemaA <> schemaB
 
 instance GToSchema style U1 where
-  genSchema _ _ = pure mempty
+  genSchema _ _ _ = pure mempty
 
 -- Rec0 (concrete field) instances --
 
 instance (ToSchema a) => GToSchema style (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)) where
-  genSchema _ _ = OpenApi.declareSchema (Proxy @a)
+  genSchema _ _ _ = OpenApi.declareSchema (Proxy @a)
 
 instance {-# OVERLAPPABLE #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
-  genSchema _ opts = do
+  genSchema _ opts _ = do
     value <- OpenApi.declareSchemaRef (Proxy @a)
     let schema = OpenApi.toSchema (Proxy @a)
-        fields = [selectorKey | isNothing (schema ^. #default)]
-    pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
+    pure $ propertySchema selectorKey (isNothing $ schema ^. #default) value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
 
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
-  genSchema _ opts = do
+  genSchema _ opts _ = do
     value <- OpenApi.declareSchemaRef (Proxy @a)
-    pure $ mempty & #properties .~ HMSI.singleton selectorKey value
+    pure $ propertySchema selectorKey False value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
 
 instance (TypeError Generic1WithoutSelectorErrorMessage) => GToSchema style (S1 ('MetaSel 'Nothing u s' d) Par1) where
-  genSchema _ _ = generic1NoSelectorError
+  genSchema _ _ _ = generic1NoSelectorError
 
 instance (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) Par1) where
-  genSchema proxy opts = do
+  genSchema proxy opts _ = do
     value <- OpenApi.declareSchemaRef proxy
     let schema = OpenApi.toSchema proxy
-        fields = [selectorKey | isNothing (schema ^. #default)]
-    pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
+    pure $ propertySchema selectorKey (isNothing $ schema ^. #default) value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
 
 -- 'Rec1 Maybe' is handled specifically for optional fields ('Maybe a').
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec1 Maybe)) where
-  genSchema proxy opts = do
+  genSchema proxy opts _ = do
     value <- OpenApi.declareSchemaRef proxy
-    pure $ mempty & #properties .~ HMSI.singleton selectorKey value
+    pure $ propertySchema selectorKey False value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
 
 -- * ToSchema deriving for GTagged1 and GUntagged1 (Generic1 path)
 
 genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyle1 (Rep1 f), GetDataName (Rep1 f), ToJSON b, ToSchema a, SchemaDetails b) => TaggedOptions -> Proxy a -> Declare (OpenApi.Definitions Schema) OpenApi.NamedSchema
-genericLiftDeclareNamedSchema opts _ = do
-  let name = fromMaybe (T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep1 f)) (schemaName @b)
-  schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b . distributePropertiesOverOneOf $
-    schema
-      & #type ?~ OpenApiObject
-      & #title ?~ name
-      & #description .~ schemaDescription @b
-      & #example .~ fmap toJSON (schemaExample @b)
-      & #default .~ fmap toJSON (schemaDefault @b)
+genericLiftDeclareNamedSchema opts _ =
+  taggedNamedSchema @b derivedName
+    <$> genSchema @gstyle1 @(Rep1 f) (Proxy @a) opts (schemaTagDescription @b)
+ where
+  derivedName :: Text
+  derivedName = T.pack . applyNameOptions opts.datatypeName $ getDataName @(Rep1 f)
 
 instance (style ~ GTagged1 key opts f, Typeable (style a), HasTaggedOptions opts, GToSchema style (Rep1 f), GetDataName (Rep1 f), ToJSON (f a), ToSchema a, SchemaDetails (f a)) => ToSchema (GTagged1 key opts f a) where
   declareNamedSchema _ = genericLiftDeclareNamedSchema @style @f (taggedOptions @opts) (Proxy @a)
@@ -783,14 +556,6 @@ mkTagPair opts = mkPair @s (mkTagKey @key) (T.pack $ constructorName @m opts)
 -- | Derive the JSON key for a named selector field given a set of options.
 fieldKey :: forall selectorName. (KnownSymbol selectorName) => TaggedOptions -> Key
 fieldKey opts = Key.fromString . applyNameOptions opts.fieldLabel $ symbolVal (Proxy @selectorName)
-
-{- | Apply a default value from 'omittedField' when the key is absent, or
-run the given parser otherwise.
--}
-applyOmittedField :: forall a. (FromJSON a) => Key -> Object -> Parser a -> Parser a
-applyOmittedField key jsonObject parser = case omittedField @a of
-  Just def | not (key `KeyMap.member` jsonObject) -> pure def
-  _otherwise -> parser
 
 {- | Runtime counterpart of 'Generic1WithoutSelectorErrorMessage'.
 Never actually reached because 'TypeError' halts compilation, but GHC

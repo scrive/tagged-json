@@ -3,6 +3,7 @@
 module DerivingViaInstances (
   Tagged,
   Untagged,
+  exampleTaggedOptions,
 ) where
 
 import Data.Proxy

@@ -3,7 +3,14 @@
 `tagged-json` helps you derive `aeson` and `openapi3` instances with a flat,
 explicitly-tagged JSON representation.
 
-It is built around `DerivingVia` and one exported module: `Deriving.TaggedJson`.
+It offers two interchangeable ways to derive those instances:
+
+- `Deriving.TaggedJson` - `DerivingVia`, using the `GTagged`/`GUntagged` newtypes
+- `Templating.TaggedJson` - Template Haskell splices
+
+Both produce the same JSON and the same OpenApi schemas, and rely on the same
+`ToKeyMap`/`SchemaDetails` classes, so types derived either way can be nested
+inside each other.
 
 ## What it provides
 
@@ -45,7 +52,11 @@ hlint -j .
 See the runnable example in:
 
 - [example/Main.hs](example/Main.hs)
-- [example/DerivingVia.hs](example/DerivingVia.hs)
+- [example/DerivingVia.hs](example/DerivingVia.hs) - `DerivingVia`
+- [example/Templating.hs](example/Templating.hs) - Template Haskell
+- [example/GenericInstances.hs](example/GenericInstances.hs) - hand-written instances
+
+All three derive the same types and print the same JSON.
 
 Run the example with:
 
@@ -56,4 +67,8 @@ cabal run tagged-json-example
 ## Notes
 
 - If a datatype has multiple constructors, `tagKey` must be set.
+- Template Haskell interprets the `TaggedOptions` at compile time, so every JSON
+  key and tag value becomes a string literal in the generated code. The options
+  value has to come from another module, or from a declaration group above the
+  splice.
 - If two types with the same name co-exist in the same OpenApi schema, their definitions will conflict.

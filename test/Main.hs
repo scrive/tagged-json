@@ -3,20 +3,17 @@
 module Main where
 
 import Data.Aeson
-import Data.ByteString.Lazy (ByteString)
 import Data.Int
 import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
-import Data.OpenApi.Declare
 import Data.Proxy
-import Data.Text (Text)
 import Data.Word
 import Deriving.TaggedJson
-import Deriving.TaggedJson qualified as Tagged
 import GHC.Generics
 import Optics
 import Test.Tasty
 import Test.Tasty.HUnit
 import TestTaggedJson
+import TestTemplating (templatingTests)
 
 allTests :: TestTree
 allTests =
@@ -32,6 +29,7 @@ allTests =
     , testGeneric1
     , testNameOptions
     , testSchemaTagDescription
+    , templatingTests
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -392,10 +390,10 @@ toSchemaTests =
 data WithNameModifierOption (bool :: Bool)
 
 instance HasTaggedOptions (WithNameModifierOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeName = defaultNameOptions {Tagged.style = LowerCase}}
+  taggedOptions = dataNameOptions LowerCase
 
 instance HasTaggedOptions (WithNameModifierOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeName = defaultNameOptions}
+  taggedOptions = dataNameOptions AsIs
 
 type WithNameModifierTaggedJSON bool = GUntagged (WithNameModifierOption bool)
 
@@ -523,29 +521,15 @@ testCustomInstances =
     testCase "ToJSON" $
       testEncodeDecode (Custom $ MkCustomData 5 False) "{\"tag\":\"custom\",\"v1\":5,\"v2\":false}"
 
-testToSchema :: forall a. (ToSchema a) => ByteString -> Assertion
-testToSchema s = do
-  encode (toSchema $ Proxy @a) @?= s
-
-testNamedSchema :: forall a. (ToSchema a) => Text -> Assertion
-testNamedSchema s = do
-  let namedSchema = undeclare (declareNamedSchema $ Proxy @a)
-  namedSchema._namedSchemaName @?= Just s
-
-testEncodeDecode :: (ToJSON a, FromJSON a, Eq a, Show a) => a -> ByteString -> Assertion
-testEncodeDecode o s = do
-  eitherDecode s @?= Right o
-  encode o @?= s
-
 -- Testing omitNothingFields
 
 data OmitNothingOption (bool :: Bool)
 
 instance HasTaggedOptions (OmitNothingOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = True}
+  taggedOptions = omitNothingOptions True
 
 instance HasTaggedOptions (OmitNothingOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = False}
+  taggedOptions = omitNothingOptions False
 
 type OmitNothingTaggedJSON onf = GUntagged (OmitNothingOption onf)
 
