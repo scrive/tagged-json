@@ -31,6 +31,7 @@ allTests =
     , testDualPrefix
     , testGeneric1
     , testNameOptions
+    , testSchemaTagDescription
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -427,6 +428,51 @@ toNamedSchemaTests =
         testNamedSchema @ModifiedSchemaName "modifiedschemaname"
     , testCase "SetSchemaName" $
         testNamedSchema @SetSchemaName "NewSchemaName"
+    ]
+
+-- Testing schemaTagDescription
+
+{- | Tag descriptions are looked up per constructor tag, keyed by the tag as it
+appears in JSON - that is, after the `constructorTag` `NameOptions` have been
+applied to the constructor name.
+-}
+data TagDescribed
+  = TagDescribedFirst Pair
+  | TagDescribedSecond
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "TagDescribed" "tag" TagDescribed
+
+instance SchemaDetails TagDescribed where
+  schemaTagDescription = \case
+    "first" -> Just "The first variant"
+    _otherwise -> Nothing
+
+-- | Single-constructor types reach `constructorSchema` by a different route.
+newtype TagDescribedSingle = MkTagDescribedSingle Pair
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "Mk" "tag" TagDescribedSingle
+
+instance SchemaDetails TagDescribedSingle where
+  schemaTagDescription = const $ Just "Always described"
+
+-- | The Generic1 path overwrites `tagDescription` at its own call site.
+newtype TagDescribedParam a = TagDescribedParam {tdpInner :: a}
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged1 "" "tag" TagDescribedParam a
+
+instance SchemaDetails (TagDescribedParam a) where
+  schemaTagDescription = const $ Just "Parameterised tag"
+
+testSchemaTagDescription :: TestTree
+testSchemaTagDescription =
+  testGroup
+    "schemaTagDescription"
+    [ testCase "applied per tag, omitted where Nothing" $
+        testToSchema @TagDescribed "{\"oneOf\":[{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"tag\":{\"description\":\"The first variant\",\"enum\":[\"first\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"tag\",\"x\",\"y\"],\"title\":\"first\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"second\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"second\",\"type\":\"object\"}],\"title\":\"tag_described\",\"type\":\"object\"}"
+    , testCase "single constructor" $
+        testToSchema @TagDescribedSingle "{\"properties\":{\"tag\":{\"description\":\"Always described\",\"enum\":[\"tag_described_single\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"tag\",\"x\",\"y\"],\"title\":\"tag_described_single\",\"type\":\"object\"}"
+    , testCase "Generic1" $
+        testToSchema @(TagDescribedParam Int) "{\"properties\":{\"tag\":{\"description\":\"Parameterised tag\",\"enum\":[\"tag_described_param\"],\"type\":\"string\"},\"tdp_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"tag\",\"tdp_inner\"],\"title\":\"tag_described_param\",\"type\":\"object\"}"
     ]
 
 -- Testing Custom instances
