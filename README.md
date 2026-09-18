@@ -34,6 +34,15 @@ To run the tests, run:
 cabal test
 ```
 
+To compare the two derivation strategies on the same types, run:
+
+```bash
+cabal bench
+```
+
+The benchmark stops before it measures anything if the two strategies disagree
+on the JSON or on the schema.
+
 Formatting:
 
 ```bash

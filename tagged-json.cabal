@@ -127,3 +127,43 @@ test-suite tagged-json-test
     , tasty
     , tasty-hunit
     , text
+
+benchmark tagged-json-bench
+  type:               exitcode-stdio-1.0
+  main-is:            Main.hs
+  hs-source-dirs:     bench
+  other-modules:
+    BenchDerivingVia
+    BenchOptions
+    BenchTemplateHaskell
+
+  default-language:   GHC2021
+  default-extensions:
+    DataKinds
+    DerivingStrategies
+    DerivingVia
+    DuplicateRecordFields
+    GADTs
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+    TypeFamilies
+    UndecidableInstances
+
+  ghc-options:
+    -Werror -Wall -Wcompat -Wprepositive-qualified-module
+    -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+    -Wno-unticked-promoted-constructors -Woperator-whitespace
+
+  build-depends:
+    , aeson
+    , base
+    , bytestring
+    , openapi3
+    , tagged-json
+    , tasty-bench
+    , text
