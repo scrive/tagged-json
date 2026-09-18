@@ -33,12 +33,12 @@ import GHC.TypeLits
 import Test.Tasty.HUnit
 
 {- $options
-Both derivation strategies are driven from these same values: the
-`HasTaggedOptions` instances below feed them to @DerivingVia@, and
-"TestTemplateHaskell" passes them to the Template Haskell splices.
+Both derivation strategies use these same values. The `HasTaggedOptions`
+instances below feed them to @DerivingVia@, and "TestTemplateHaskell" passes
+them to the Template Haskell splices.
 -}
 
--- | Strip @affix@ from the start of a name, then snake_case what remains.
+-- | Remove @affix@ from the start of a name, then convert the rest to snake_case.
 strippedSnakeCase :: String -> NameOptions
 strippedSnakeCase affix = defaultNameOptions {prefix = affix, style = SnakeCase}
 
@@ -83,11 +83,11 @@ dualPrefixOptions fieldPrefix constructorPrefix =
     , datatypeName = snakeCase
     }
 
--- | Names untouched; only `omitNothingFields` varies.
+-- | Only `omitNothingFields` varies. The names stay as they are.
 omitNothingOptions :: Bool -> TaggedOptions
 omitNothingOptions omit = defaultTaggedOptions {omitNothingFields = omit}
 
--- | Names untouched apart from the datatype name.
+-- | Only the datatype name changes. The other names stay as they are.
 dataNameOptions :: NameStyle -> TaggedOptions
 dataNameOptions dataStyle = defaultTaggedOptions {datatypeName = defaultNameOptions {style = dataStyle}}
 

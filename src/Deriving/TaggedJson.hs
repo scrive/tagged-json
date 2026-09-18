@@ -422,8 +422,9 @@ the `Par1` and `Rec1 Maybe` leaf instances (Generic1 only). For the
 `Generic` path the proxy is `Proxy @GTaggedParam`, which is never
 inspected because `Rep a` never contains `Par1` or `Rec1` leaves.
 
-The `TagDescription` is threaded separately from the `TaggedOptions`: it comes
-from `schemaTagDescription` on the type being derived, not from the options.
+The `TagDescription` travels separately from the `TaggedOptions`. It comes
+from `schemaTagDescription` on the type under derivation, not from the
+options.
 -}
 class GToSchema style (f :: Type -> Type) where
   genSchema :: (ToSchema a) => Proxy a -> TaggedOptions -> TagDescription -> Declare (OpenApi.Definitions Schema) Schema
@@ -435,7 +436,7 @@ instance (GToSchema style a) => GToSchema style (D1 m a) where
 constructorName :: forall (m :: Meta). (Constructor m) => TaggedOptions -> String
 constructorName opts = applyNameOptions opts.constructorTag $ conName (metaInfo @m)
 
--- | `constructorSchema` for a `Generic` constructor.
+-- | Call `constructorSchema` for a `Generic` constructor.
 genConstructorSchema :: forall (m :: Meta). (Constructor m) => TaggedOptions -> TagDescription -> Key -> Schema -> Schema
 genConstructorSchema opts = constructorSchema (T.pack $ constructorName @m opts)
 

@@ -3,35 +3,24 @@
 ## Unreleased
 
 * Added `Deriving.TaggedJson.TH`, a Template Haskell alternative to the
-  `DerivingVia` interface:
+  `DerivingVia` interface.
 
   ```haskell
   $(deriveTagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] "tag" myOptions ''MyType)
   $(deriveUntagged [DeriveToJSON, DeriveFromJSON] myOptions ''MyRecord)
   ```
 
-  It produces the same JSON and schemas as `Deriving.TaggedJson` - the test
-  suite asserts both against one set of golden strings - and shares the
-  `ToKeyMap` and `SchemaDetails` classes, so the two strategies can be mixed.
+  It produces the same JSON and the same schemas as `Deriving.TaggedJson`. It
+  shares the `ToKeyMap` and `SchemaDetails` classes, so you can mix the two
+  strategies. It needs no `Generic`, `Generic1` or `HasTaggedOptions` instance,
+  and it accepts a type parameter in a positional field.
 
-  Compared with the `DerivingVia` interface it needs no `Generic`/`Generic1`
-  instance, no `HasTaggedOptions` instance, and reports mistakes at the splice
-  with a readable message instead of a missing-instance error. It also lifts the
-  restriction that a type parameter must sit behind a named field, and supports
-  types with more than one parameter.
-
-* `tagDescription` is no longer a field of `TaggedOptions`. It was always
-  overwritten by `schemaTagDescription` before being read, so setting it had no
-  effect; it is now threaded internally.
-
-* **Breaking**: `TaggedOptions` no longer takes arbitrary `String -> String`
-  functions.  The `fieldLabelModifier`, `constructorTagModifier` and
-  `datatypeNameModifier` fields are replaced by `fieldLabel`, `constructorTag`
-  and `datatypeName`, each a `NameOptions` record selecting a prefix to strip,
-  a suffix to strip, and one `NameStyle` (`AsIs`, `SnakeCase`, `KebabCase`,
+* Breaking change. `TaggedOptions` no longer takes `String -> String`
+  functions. `fieldLabelModifier`, `constructorTagModifier` and
+  `datatypeNameModifier` become `fieldLabel`, `constructorTag` and
+  `datatypeName`. Each one is a `NameOptions` record: a prefix to remove, a
+  suffix to remove, and one `NameStyle` (`AsIs`, `SnakeCase`, `KebabCase`,
   `CamelCase`, `PascalCase`, `LowerCase`, `UpperCase`).
-
-  Migration is mechanical:
 
   ```haskell
   -- before
@@ -43,9 +32,12 @@
     { fieldLabel = defaultNameOptions {prefix = "pt", style = SnakeCase} }
   ```
 
-  Affix stripping is now total: a prefix or suffix that is not present leaves
-  the name unchanged, where the `fromJust . stripPrefix` idiom used to throw at
-  runtime.
+  An affix that is not present now leaves the name unchanged. The old
+  `fromJust . stripPrefix` idiom threw an error at run time.
+
+* Breaking change. `tagDescription` is no longer a field of `TaggedOptions`.
+  `schemaTagDescription` always overwrote it before any code read it, so
+  setting it did nothing.
 
 ## 0.1.0.0 -- YYYY-mm-dd
 

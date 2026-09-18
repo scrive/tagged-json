@@ -12,12 +12,12 @@ data Command
 \$(deriveTagged [DeriveToJSON, DeriveFromJSON] "command" commandOptions ''Command)
 @
 
-The generated instances agree with the ones @DerivingVia@ produces, so the two
-strategies can be mixed freely within one schema.
+The generated instances agree with the ones @DerivingVia@ produces, so you can
+mix the two strategies within one schema.
 
-Because the splice runs at compile time, the 'TaggedOptions' are interpreted at
-compile time too: every JSON key and tag value is a string literal in the
-generated code.  The options value must therefore come from another module, or
+The splice runs at compile time, so it also reads the 'TaggedOptions' at
+compile time. Every JSON key and tag value becomes a string literal in the
+generated code. The options value must therefore come from another module, or
 from a declaration group above the splice.
 -}
 module Deriving.TaggedJson.TH (
@@ -55,7 +55,7 @@ import Optics hiding (to)
 
 -- * Public interface
 
--- | Which instances a splice should generate.
+-- | Which instances the splice generates.
 data TaggedClass
   = DeriveToKeyMap
   | DeriveToJSON
@@ -64,17 +64,18 @@ data TaggedClass
     DeriveToSchema
   deriving stock (Eq, Show)
 
-{- | Derive the given classes with a tagged (discriminated) representation.
+{- | Derive the given classes with a tagged representation, that is, one with a
+discriminator field.
 
-The first argument is the JSON key the constructor tag is written to.
+The first argument is the JSON key that holds the constructor tag.
 -}
 deriveTagged :: [TaggedClass] -> String -> TaggedOptions -> Name -> Q [Dec]
 deriveTagged classes tagKey = derive classes (Just tagKey)
 
 {- | Derive the given classes without a discriminator field.
 
-Only single-constructor types can be derived this way; a sum type has no way
-to tell its constructors apart without a tag.
+Only a type with one constructor works this way. A sum type cannot tell its
+constructors apart without a tag.
 -}
 deriveUntagged :: [TaggedClass] -> TaggedOptions -> Name -> Q [Dec]
 deriveUntagged classes = derive classes Nothing
@@ -177,8 +178,8 @@ prefix = "Deriving.TaggedJson.TH: "
 
 -- * ToKeyMap and ToJSON
 
-{- | The two ways `aeson` serializes an object.  `ToKeyMap` exposes both, and
-`ToJSON` is built on top of them.
+{- | The two ways `aeson` serializes an object. `ToKeyMap` exposes both, and
+`ToJSON` uses them.
 -}
 data Target = AsPairs | AsSeries
 
@@ -187,8 +188,8 @@ target = \case
   AsPairs -> (\k v -> [|[$k .= $v]|], \field -> [|toPairs $field|])
   AsSeries -> (\k v -> [|$k .= $v|], \field -> [|toSeries $field|])
 
-{- | One clause per constructor, serializing the tag (when there is one)
-followed by each field in declaration order.
+{- | One clause per constructor. Each clause writes the tag, when there is one,
+and then each field in declaration order.
 -}
 serializeClauses :: TypeSpec -> Target -> (Q Exp -> Q Exp) -> [Q Clause]
 serializeClauses spec kind wrap = conClause <$> spec.cons
@@ -244,8 +245,9 @@ fromJSONInstance spec =
  where
   parseClause :: Q Clause
   parseClause = do
-    -- underscore-prefixed: a field-less untagged constructor never looks at the
-    -- object, and generated code must not trip -Wunused-matches downstream
+    -- The name starts with an underscore because an untagged constructor with
+    -- no fields never reads the object. Generated code must not trigger
+    -- -Wunused-matches in the module that calls the splice.
     object' <- newName "_object"
     clause [] (normalB [|withObject "Object" $(lamE [varP object'] (parseBody object'))|]) []
 
@@ -256,7 +258,7 @@ fromJSONInstance spec =
       [con] -> parseCon object' con
       _multipleConstructors -> fail $ prefix <> "an untagged type must have exactly one constructor."
 
-{- | Dispatch on the tag, then parse the matching constructor.  The tag values
+{- | Dispatch on the tag, then parse the matching constructor. The tag values
 are literals, so this compiles to a plain @case@.
 -}
 parseTagged :: TypeSpec -> Name -> String -> Q Exp
@@ -326,8 +328,9 @@ toSchemaInstance spec =
           pure $ mempty & #oneOf ?~ fmap OpenApi.Inline alternatives
         |]
 
-  -- `taggedNamedSchema` reads the type's own `ToJSON` and `SchemaDetails`
-  -- instances, and openapi3's `ToSchema` has a `Typeable` superclass.
+  -- `taggedNamedSchema` reads the `ToJSON` and `SchemaDetails` instances of
+  -- the type. The `ToSchema` class of openapi3 also has a `Typeable`
+  -- superclass.
   schemaContext :: [Q Type]
   schemaContext
     | null spec.vars = []
@@ -355,7 +358,7 @@ fieldSchema :: FieldSpec -> Q Exp
 fieldSchema field = case field.key of
   Nothing -> [|OpenApi.declareSchema $(proxyE field.fieldType)|]
   Just key -> case field.maybeInner of
-    -- an optional field is never required, and carries the schema of its argument
+    -- An optional field is never required. It carries the schema of its argument.
     Just argument -> [|propertySchema (T.pack $(stringE key)) False <$> OpenApi.declareSchemaRef $(proxyE argument)|]
     Nothing ->
       [|
@@ -365,8 +368,8 @@ fieldSchema field = case field.key of
 
 -- * Instance heads
 
-{- | Build an instance, constraining every field type that mentions one of the
-datatype's type variables.
+{- | Build an instance. Constrain every field type that mentions one of the
+type variables of the datatype.
 -}
 instanceFor :: TypeSpec -> Name -> (FieldSpec -> [Type]) -> [Q Type] -> [Q Dec] -> Q Dec
 instanceFor spec cls fieldConstraints extraContext =
@@ -379,24 +382,25 @@ instanceFor spec cls fieldConstraints extraContext =
     constraint <- fieldConstraints field
     [constraint | any (`elem` spec.vars) (freeVariables constraint)]
 
-{- | Named fields are serialized through `ToJSON`; positional ones are spliced
-into the surrounding object through `ToKeyMap`.
+{- | The generated code writes a named field through `ToJSON`. It splices a
+positional field into the surrounding object through `ToKeyMap`.
 -}
 constrainField :: Name -> Name -> FieldSpec -> [Type]
 constrainField named positional field = case field.key of
   Nothing -> [ConT positional `AppT` field.fieldType]
   Just _named -> [ConT named `AppT` namedFieldType field]
 
--- | Positional fields are inlined whole; named ones go key-by-key.
+-- | The generated code inlines a positional field whole. It writes a named field key by key.
 constrainSchemaField :: FieldSpec -> [Type]
 constrainSchemaField field = case field.key of
   Nothing -> [ConT ''ToSchema `AppT` field.fieldType]
   Just _named -> [ConT ''ToSchema `AppT` namedFieldType field]
 
-{- | The type a named field is actually read and written at.
+{- | The type that a named field is read and written at.
 
-An optional field is reached through `.:?`, `.=` and `declareSchemaRef` on its
-argument, so @Maybe a@ needs a constraint on @a@ rather than on @Maybe a@.
+`.:?`, `.=` and `declareSchemaRef` all act on the argument of an optional
+field. A field of type @Maybe a@ therefore needs a constraint on @a@, not on
+@Maybe a@.
 -}
 namedFieldType :: FieldSpec -> Type
 namedFieldType field = fromMaybe field.fieldType field.maybeInner

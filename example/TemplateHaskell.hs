@@ -3,8 +3,8 @@
 
 {- | The same types as "DerivingVia", derived with Template Haskell.
 
-Both modules read their `TaggedOptions` from `exampleTaggedOptions`, and produce
-the same JSON.
+Both modules read their `TaggedOptions` from `exampleTaggedOptions`, and both
+produce the same JSON.
 -}
 module TemplateHaskell (templateHaskell) where
 
@@ -13,8 +13,8 @@ import Data.ByteString.Lazy.Char8 qualified as BL8
 import Deriving.TaggedJson.TH
 import DerivingViaInstances (exampleTaggedOptions)
 
--- A type has to be derived before another type can nest it, so that the
--- instances the splice relies on are already in scope.
+-- Derive a type before another type nests it. The splice needs the instances
+-- of the nested type to be in scope already.
 
 newtype Distance = MkDistance {distance :: Maybe Int}
   deriving stock (Eq, Show)

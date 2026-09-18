@@ -430,9 +430,9 @@ toNamedSchemaTests =
 
 -- Testing schemaTagDescription
 
-{- | Tag descriptions are looked up per constructor tag, keyed by the tag as it
-appears in JSON - that is, after the `constructorTag` `NameOptions` have been
-applied to the constructor name.
+{- | The lookup happens once per constructor tag. The key is the tag as it
+appears in JSON, i.e. after `constructorTag` applies its `NameOptions` to the
+constructor name.
 -}
 data TagDescribed
   = TagDescribedFirst Pair
@@ -445,7 +445,7 @@ instance SchemaDetails TagDescribed where
     "first" -> Just "The first variant"
     _otherwise -> Nothing
 
--- | Single-constructor types reach `constructorSchema` by a different route.
+-- | A type with one constructor reaches `constructorSchema` by another route.
 newtype TagDescribedSingle = MkTagDescribedSingle Pair
   deriving stock (Eq, Show, Generic)
   deriving (ToJSON, FromJSON, ToSchema) via Tagged "Mk" "tag" TagDescribedSingle
@@ -622,7 +622,7 @@ testNameOptions =
         [ testCase "AsIs" $ applyStyle AsIs "objectWithTag" @?= "objectWithTag"
         , testCase "SnakeCase" $ do
             applyStyle SnakeCase "objectWithTag" @?= "object_with_tag"
-            -- digits are not treated as word boundaries
+            -- A digit does not start a new word.
             applyStyle SnakeCase "SumProduct1" @?= "sum_product1"
         , testCase "KebabCase" $
             applyStyle KebabCase "objectWithTag" @?= "object-with-tag"
@@ -636,8 +636,8 @@ testNameOptions =
         , testCase "LowerCase" $ applyStyle LowerCase "ObjectWithTag" @?= "objectwithtag"
         , testCase "UpperCase" $ applyStyle UpperCase "ObjectWithTag" @?= "OBJECTWITHTAG"
         , testCase "runs of capitals are a single word" $ do
-            -- documented limitation: CamelCase and PascalCase cannot recover
-            -- the original spelling of an acronym
+            -- A documented limit: CamelCase and PascalCase cannot recover the
+            -- original spelling of an acronym.
             applyStyle SnakeCase "HTTPServer" @?= "http_server"
             applyStyle PascalCase "HTTPServer" @?= "Httpserver"
         ]
@@ -651,8 +651,8 @@ testNameOptions =
             applyNameOptions defaultNameOptions {prefix = "zz"} "ptX" @?= "ptX"
             applyNameOptions defaultNameOptions {suffix = "zz"} "ptX" @?= "ptX"
         , testCase "an empty affix leaves the name alone" $ do
-            -- `dropPrefix` and `dropSuffix` short-circuit on "", so these have
-            -- to keep agreeing with the general equation
+            -- `dropPrefix` and `dropSuffix` have a separate equation for "".
+            -- These cases must keep agreeing with the general equation.
             applyNameOptions defaultNameOptions {prefix = ""} "ptXCoord" @?= "ptXCoord"
             applyNameOptions defaultNameOptions {suffix = ""} "ptXCoord" @?= "ptXCoord"
             applyNameOptions defaultNameOptions {prefix = "", suffix = ""} "ptXCoord" @?= "ptXCoord"

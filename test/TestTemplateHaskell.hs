@@ -1,10 +1,10 @@
 {-# LANGUAGE TemplateHaskell #-}
 
 {- | The same types as "Main", derived with Template Haskell instead of
-@DerivingVia@, asserted against the same golden strings.
+@DerivingVia@. Each test asserts the same golden string as its counterpart in
+"Main".
 
-Any divergence between the two derivation strategies shows up here as a failing
-assertion.
+Any difference between the two derivation strategies fails an assertion here.
 -}
 module TestTemplateHaskell (templateHaskellTests) where
 
@@ -19,7 +19,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 import TestTaggedJson (dataNameOptions, dualPrefixOptions, exampleTaggedOptions, omitNothingOptions, testEncodeDecode, testNamedSchema, testToSchema)
 
--- * Types, each followed by the splice deriving its instances
+-- * Types, each followed by the splice that derives its instances
 
 data Unit = MkUnit
   deriving stock (Eq, Show)
@@ -213,7 +213,7 @@ data DualPrefixSum
 
 $(deriveTagged [DeriveToJSON, DeriveFromJSON] "type" (dualPrefixOptions "field" "Con") ''DualPrefixSum)
 
--- * Parameterized types (the `Generic1` cases, which need no special handling here)
+-- * Parameterized types, which the Template Haskell path treats like any other
 
 newtype WrapperNamed a = WrapperNamed {wnInner :: a}
   deriving stock (Eq, Show)

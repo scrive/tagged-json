@@ -1,14 +1,15 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE CPP #-}
 
-{- | Runtime support shared by both derivation strategies,
+{- | Runtime support that both derivation strategies share:
 "Deriving.TaggedJson" and "Deriving.TaggedJson.TH".
 
-Instances produced either way agree on the classes defined here, so a type
-whose instances come from Template Haskell can be nested inside one derived
+Both strategies produce instances of the classes defined here. A type whose
+instances come from Template Haskell can therefore nest inside a type derived
 via 'Deriving.TaggedJson.GTagged', and the other way round.
 
-This module is not part of the public API and does not follow the PVP.
+This module is not part of the public API. Its version number does not follow
+the Package Versioning Policy.
 -}
 module Deriving.TaggedJson.Internal (
   -- * Serialization options
@@ -58,13 +59,13 @@ import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
 
 -- * Serialization options
 
-{- | How a Haskell name is re-spelled in JSON, once 'NameOptions' has stripped
-any affixes.
+{- | How a Haskell name is re-spelled in JSON, after 'NameOptions' removes the
+affixes.
 
-'SnakeCase' and 'KebabCase' only ever insert separators, so they are total and
-round-trippable.  'CamelCase' and 'PascalCase' have to recombine words, which
-means they cannot recover the original spelling of a name containing a run of
-capitals - see 'nameWords'.
+'SnakeCase' and 'KebabCase' only insert separators, so you can always recover
+the original name. 'CamelCase' and 'PascalCase' must join the words back
+together. They cannot recover a name that contains a run of capitals. See
+'nameWords'.
 -}
 data NameStyle
   = -- | Leave the name as it is.
@@ -83,23 +84,22 @@ data NameStyle
     UpperCase
   deriving stock (Eq, Show)
 
-{- | How to derive the JSON spelling of one class of Haskell names: record
-selectors, constructor names or datatype names.
+{- | How to derive the JSON spelling of one kind of Haskell name: a record
+selector, a constructor name or a datatype name.
 
-'prefix' is stripped first, then 'suffix', and 'style' is applied to whatever
-remains.  Stripping is total: an affix that is not present leaves the name
-unchanged.
+'applyNameOptions' removes 'prefix' first, then 'suffix', then applies 'style'
+to what remains. An affix that is not present leaves the name unchanged.
 -}
 data NameOptions = NameOptions
   { prefix :: String
-  -- ^ stripped from the start of the name, when present
+  -- ^ the affix to remove from the start of the name
   , suffix :: String
-  -- ^ stripped from the end of the name, when present
+  -- ^ the affix to remove from the end of the name
   , style :: NameStyle
   }
   deriving stock (Eq, Show)
 
--- | Strip nothing, change nothing.
+-- | Remove no affix and apply no style.
 defaultNameOptions :: NameOptions
 defaultNameOptions =
   NameOptions
@@ -134,8 +134,8 @@ applyNameOptions opts = applyNameStyle opts.style . dropSuffix opts.suffix . dro
   dropPrefix "" name = name
   dropPrefix affix name = fromMaybe name $ stripPrefix affix name
 
-  -- The empty case is worth its own equation: the general one reverses the
-  -- name twice, and most options strip no suffix at all.
+  -- The empty case needs its own equation. The general one reverses the name
+  -- twice, and most options remove no suffix.
   dropSuffix :: String -> String -> String
   dropSuffix "" name = name
   dropSuffix affix name = maybe name reverse . stripPrefix (reverse affix) $ reverse name
@@ -253,10 +253,11 @@ distributePropertiesOverOneOf = go mempty []
             (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
             branches
 
-{- | Description attached to each discriminator value in a generated schema.
+{- | The description that a generated schema attaches to each discriminator
+value.
 
-Supplied by 'schemaTagDescription' and keyed by the tag as it appears in JSON,
-that is, after 'constructorTag' has been applied to the constructor name.
+'schemaTagDescription' supplies it. The key is the tag as it appears in JSON,
+i.e. after 'constructorTag' applies its 'NameOptions' to the constructor name.
 -}
 type TagDescription = Text -> Maybe Text
 
@@ -297,7 +298,7 @@ constructorSchema tagValue tagDescription key schema =
         & #enum ?~ [String tagValue]
         & #description .~ tagDescription tagValue
 
--- | A schema holding a single, possibly required, property.
+-- | A schema with one property, required or not.
 propertySchema :: Text -> Bool -> OpenApi.Referenced Schema -> Schema
 propertySchema key isRequired value =
   mempty

@@ -14,7 +14,7 @@ data Opts (prefix :: Symbol)
 type Tagged prefix tagKey = GTagged tagKey (Opts prefix)
 type Untagged prefix = GUntagged (Opts prefix)
 
--- | Strip @affix@ from the start of a name, then snake_case what remains.
+-- | Remove @affix@ from the start of a name, then convert the rest to snake_case.
 strippedSnakeCase :: String -> NameOptions
 strippedSnakeCase affix = defaultNameOptions {prefix = affix, style = SnakeCase}
 
