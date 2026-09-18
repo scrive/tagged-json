@@ -6,12 +6,12 @@
 Both modules read their `TaggedOptions` from `exampleTaggedOptions`, and produce
 the same JSON.
 -}
-module Templating (templating) where
+module TemplateHaskell (templateHaskell) where
 
 import Data.Aeson (encode)
 import Data.ByteString.Lazy.Char8 qualified as BL8
+import Deriving.TaggedJson.TH
 import DerivingViaInstances (exampleTaggedOptions)
-import Templating.TaggedJson
 
 -- A type has to be derived before another type can nest it, so that the
 -- instances the splice relies on are already in scope.
@@ -37,8 +37,8 @@ data Command
 
 $(deriveTagged [DeriveToJSON, DeriveFromJSON] "command" (exampleTaggedOptions "") ''Command)
 
-templating :: IO ()
-templating = do
+templateHaskell :: IO ()
+templateHaskell = do
   putStrLn ""
   putStrLn "TemplateHaskell"
   putStrLn "--------------------------------"

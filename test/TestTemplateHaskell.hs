@@ -6,15 +6,15 @@
 Any divergence between the two derivation strategies shows up here as a failing
 assertion.
 -}
-module TestTemplating (templatingTests) where
+module TestTemplateHaskell (templateHaskellTests) where
 
 import Data.Aeson (decode, eitherDecode, encode, withObject, (.:))
 import Data.Aeson.Types (FromJSON (..), ToJSON (..), (.=))
 import Data.Int
 import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..))
 import Data.Word
+import Deriving.TaggedJson.TH
 import Optics ((&), (?~))
-import Templating.TaggedJson
 import Test.Tasty
 import Test.Tasty.HUnit
 import TestTaggedJson (dataNameOptions, dualPrefixOptions, exampleTaggedOptions, omitNothingOptions, testEncodeDecode, testNamedSchema, testToSchema)
@@ -352,8 +352,8 @@ $(deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (dataNameOptions
 
 -- * Assertions
 
-templatingTests :: TestTree
-templatingTests =
+templateHaskellTests :: TestTree
+templateHaskellTests =
   testGroup
     "Template Haskell derivation"
     [ toFromJsonTests

@@ -2,7 +2,7 @@
 {-# LANGUAGE CPP #-}
 
 {- | Runtime support shared by both derivation strategies,
-"Deriving.TaggedJson" and "Templating.TaggedJson".
+"Deriving.TaggedJson" and "Deriving.TaggedJson.TH".
 
 Instances produced either way agree on the classes defined here, so a type
 whose instances come from Template Haskell can be nested inside one derived
@@ -10,7 +10,7 @@ via 'Deriving.TaggedJson.GTagged', and the other way round.
 
 This module is not part of the public API and does not follow the PVP.
 -}
-module TaggedJson.Internal (
+module Deriving.TaggedJson.Internal (
   -- * Serialization options
   TaggedOptions (..),
   defaultTaggedOptions,
@@ -131,9 +131,13 @@ applyNameOptions :: NameOptions -> String -> String
 applyNameOptions opts = applyNameStyle opts.style . dropSuffix opts.suffix . dropPrefix opts.prefix
  where
   dropPrefix :: String -> String -> String
+  dropPrefix "" name = name
   dropPrefix affix name = fromMaybe name $ stripPrefix affix name
 
+  -- The empty case is worth its own equation: the general one reverses the
+  -- name twice, and most options strip no suffix at all.
   dropSuffix :: String -> String -> String
+  dropSuffix "" name = name
   dropSuffix affix name = maybe name reverse . stripPrefix (reverse affix) $ reverse name
 
 applyNameStyle :: NameStyle -> String -> String

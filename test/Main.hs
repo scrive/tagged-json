@@ -13,7 +13,7 @@ import Optics
 import Test.Tasty
 import Test.Tasty.HUnit
 import TestTaggedJson
-import TestTemplating (templatingTests)
+import TestTemplateHaskell (templateHaskellTests)
 
 allTests :: TestTree
 allTests =
@@ -29,7 +29,7 @@ allTests =
     , testGeneric1
     , testNameOptions
     , testSchemaTagDescription
-    , templatingTests
+    , templateHaskellTests
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -650,6 +650,15 @@ testNameOptions =
         , testCase "stripping is total" $ do
             applyNameOptions defaultNameOptions {prefix = "zz"} "ptX" @?= "ptX"
             applyNameOptions defaultNameOptions {suffix = "zz"} "ptX" @?= "ptX"
+        , testCase "an empty affix leaves the name alone" $ do
+            -- `dropPrefix` and `dropSuffix` short-circuit on "", so these have
+            -- to keep agreeing with the general equation
+            applyNameOptions defaultNameOptions {prefix = ""} "ptXCoord" @?= "ptXCoord"
+            applyNameOptions defaultNameOptions {suffix = ""} "ptXCoord" @?= "ptXCoord"
+            applyNameOptions defaultNameOptions {prefix = "", suffix = ""} "ptXCoord" @?= "ptXCoord"
+            -- and the short-circuit must not skip the style
+            applyNameOptions defaultNameOptions {prefix = "", suffix = "", style = SnakeCase} "ptXCoord"
+              @?= "pt_x_coord"
         , testCase "prefix is stripped before the suffix" $
             applyNameOptions defaultNameOptions {prefix = "ab", suffix = "bc"} "abc" @?= "c"
         , testCase "affixes are stripped before the style is applied" $

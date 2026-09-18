@@ -45,10 +45,10 @@ import Data.OpenApi.Declare
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Typeable
+import Deriving.TaggedJson.Internal
 import GHC.Generics
 import GHC.TypeLits
 import Optics hiding (to)
-import TaggedJson.Internal
 
 -- * Serialization options
 

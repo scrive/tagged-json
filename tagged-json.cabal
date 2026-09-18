@@ -33,9 +33,9 @@ source-repository head
 library
   exposed-modules:
     Deriving.TaggedJson
-    Templating.TaggedJson
+    Deriving.TaggedJson.TH
 
-  other-modules:      TaggedJson.Internal
+  other-modules:      Deriving.TaggedJson.Internal
   hs-source-dirs:     src
   default-language:   GHC2021
   default-extensions:
@@ -76,7 +76,7 @@ executable tagged-json-example
     DerivingVia
     DerivingViaInstances
     GenericInstances
-    Templating
+    TemplateHaskell
 
   default-language: GHC2021
   ghc-options:      -Wall
@@ -93,7 +93,7 @@ test-suite tagged-json-test
   hs-source-dirs:     test
   other-modules:
     TestTaggedJson
-    TestTemplating
+    TestTemplateHaskell
 
   default-language:   GHC2021
   default-extensions:

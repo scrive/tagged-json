@@ -35,7 +35,7 @@ import Test.Tasty.HUnit
 {- $options
 Both derivation strategies are driven from these same values: the
 `HasTaggedOptions` instances below feed them to @DerivingVia@, and
-"TestTemplating" passes them to the Template Haskell splices.
+"TestTemplateHaskell" passes them to the Template Haskell splices.
 -}
 
 -- | Strip @affix@ from the start of a name, then snake_case what remains.

@@ -2,10 +2,10 @@ module Main (main) where
 
 import DerivingVia (derivingVia)
 import GenericInstances (genericInstances)
-import Templating (templating)
+import TemplateHaskell (templateHaskell)
 
 main :: IO ()
 main = do
   derivingVia
   genericInstances
-  templating
+  templateHaskell

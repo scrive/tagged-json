@@ -6,7 +6,7 @@ explicitly-tagged JSON representation.
 It offers two interchangeable ways to derive those instances:
 
 - `Deriving.TaggedJson` - `DerivingVia`, using the `GTagged`/`GUntagged` newtypes
-- `Templating.TaggedJson` - Template Haskell splices
+- `Deriving.TaggedJson.TH` - Template Haskell splices
 
 Both produce the same JSON and the same OpenApi schemas, and rely on the same
 `ToKeyMap`/`SchemaDetails` classes, so types derived either way can be nested
@@ -53,7 +53,7 @@ See the runnable example in:
 
 - [example/Main.hs](example/Main.hs)
 - [example/DerivingVia.hs](example/DerivingVia.hs) - `DerivingVia`
-- [example/Templating.hs](example/Templating.hs) - Template Haskell
+- [example/TemplateHaskell.hs](example/TemplateHaskell.hs) - Template Haskell
 - [example/GenericInstances.hs](example/GenericInstances.hs) - hand-written instances
 
 All three derive the same types and print the same JSON.

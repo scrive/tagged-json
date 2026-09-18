@@ -20,7 +20,7 @@ compile time too: every JSON key and tag value is a string literal in the
 generated code.  The options value must therefore come from another module, or
 from a declaration group above the splice.
 -}
-module Templating.TaggedJson (
+module Deriving.TaggedJson.TH (
   -- * Derivation
   TaggedClass (..),
   deriveTagged,
@@ -48,10 +48,10 @@ import Data.OpenApi qualified as OpenApi
 import Data.Proxy
 import Data.Text qualified as T
 import Data.Typeable (Typeable)
+import Deriving.TaggedJson.Internal
 import Language.Haskell.TH
 import Language.Haskell.TH.Datatype
 import Optics hiding (to)
-import TaggedJson.Internal
 
 -- * Public interface
 
@@ -173,7 +173,7 @@ conSpec opts info = do
     _notAMaybe -> Nothing
 
 prefix :: String
-prefix = "Templating.TaggedJson: "
+prefix = "Deriving.TaggedJson.TH: "
 
 -- * ToKeyMap and ToJSON
 

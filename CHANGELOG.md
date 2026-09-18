@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-* Added `Templating.TaggedJson`, a Template Haskell alternative to the
+* Added `Deriving.TaggedJson.TH`, a Template Haskell alternative to the
   `DerivingVia` interface:
 
   ```haskell
