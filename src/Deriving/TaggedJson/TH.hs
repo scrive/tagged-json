@@ -41,6 +41,7 @@ module Deriving.TaggedJson.TH (
   TaggedClass (..),
   deriveTagged,
   deriveUntagged,
+  deriveAll,
 
   -- * The derived code as an expression
   mkTaggedParseJSON,
@@ -111,6 +112,22 @@ constructors apart without a tag.
 -}
 deriveUntagged :: [TaggedClass] -> TaggedOptions -> Name -> Q [Dec]
 deriveUntagged classes = derive classes Nothing
+
+{- | Run several derivation splices as one splice.
+
+@
+\$(deriveAll
+    [ deriveTagged [DeriveToJSON, DeriveFromJSON] "command" commandOptions ''Command
+    , deriveUntagged [DeriveToJSON, DeriveFromJSON] distanceOptions ''Distance
+    ])
+@
+
+The result is a single declaration group. Every type named in the list must
+therefore be declared above the splice, and every expression splice that
+reifies one of those types must come below it.
+-}
+deriveAll :: [Q [Dec]] -> Q [Dec]
+deriveAll = fmap concat . sequenceA
 
 derive :: [TaggedClass] -> Maybe String -> TaggedOptions -> Name -> Q [Dec]
 derive classes tagKey opts typeName = do
@@ -500,12 +517,14 @@ toSchemaInstance spec =
   -- `taggedNamedSchema` reads the `ToJSON` and `SchemaDetails` instances of
   -- the type. The `ToSchema` class of openapi3 also has a `Typeable`
   -- superclass.
+  --
+  -- The `Typeable` constraint names the whole applied type rather than each
+  -- variable in turn. A datatype whose variable has a kind of its own needs
+  -- that kind to be `Typeable` too, and only the applied form asks for it.
   schemaContext :: [Q Type]
   schemaContext
     | null spec.vars = []
-    | otherwise =
-        [conT ''Typeable `appT` varT var | var <- spec.vars]
-          <> [conT cls `appT` pure spec.instanceType | cls <- [''ToJSON, ''SchemaDetails]]
+    | otherwise = [conT cls `appT` pure spec.instanceType | cls <- [''Typeable, ''ToJSON, ''SchemaDetails]]
 
 declareNamedSchemaExp :: TypeSpec -> Q Exp
 declareNamedSchemaExp spec =

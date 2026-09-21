@@ -404,15 +404,14 @@ instance SchemaDetails (Box Int) where
 instance SchemaDetails BoxTwin where
   schemaName = Just "box"
 
-$( concat
-     <$> sequence
-       [ deriveTagged [DeriveToJSON] "shape" (exampleTaggedOptions "Shape") ''Shape
-       , deriveUntagged [DeriveToJSON] (exampleTaggedOptions "") ''Envelope
-       , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''SchemaBySplice
-       , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''SchemaByInstance
-       , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''Box
-       , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''BoxTwin
-       ]
+$( deriveAll
+     [ deriveTagged [DeriveToJSON] "shape" (exampleTaggedOptions "Shape") ''Shape
+     , deriveUntagged [DeriveToJSON] (exampleTaggedOptions "") ''Envelope
+     , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''SchemaBySplice
+     , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''SchemaByInstance
+     , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''Box
+     , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''BoxTwin
+     ]
  )
 
 instance ToKeyMap Plain where
