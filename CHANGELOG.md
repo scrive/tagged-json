@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+* `Deriving.TaggedJson.TH` now also gives the derived code as an expression,
+  through `mkTaggedParseJSON`, `mkUntaggedParseJSON`, `mkTaggedToJSON`,
+  `mkUntaggedToJSON`, `mkTaggedToEncoding`, `mkUntaggedToEncoding`,
+  `mkTaggedToPairs`, `mkUntaggedToPairs`, `mkTaggedToSeries`,
+  `mkUntaggedToSeries`, `mkTaggedDeclareNamedSchema` and
+  `mkUntaggedDeclareNamedSchema`.
+
+  A type can have only one instance of a class, so a hand-written instance
+  cannot also derive one. These functions let the instance build on the
+  derived code instead of reaching it through a `DerivingVia` newtype.
+
+  ```haskell
+  instance FromJSON Duration where
+    parseJSON value = do
+      duration <- $(mkUntaggedParseJSON durationOptions ''Duration) value
+      unless (duration > 0) $ fail "a duration must be positive"
+      pure duration
+  ```
+
+  They match `genericParseJSON`, `genericToJSON` and the other standalone
+  functions that `Deriving.TaggedJson` already exports.
+
+  The schema functions take the type applied to its arguments, because the
+  generated code names the field types.
+
 * Added `Deriving.TaggedJson.TH`, a Template Haskell alternative to the
   `DerivingVia` interface.
 

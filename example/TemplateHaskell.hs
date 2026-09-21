@@ -8,7 +8,8 @@ produce the same JSON.
 -}
 module TemplateHaskell (templateHaskell) where
 
-import Data.Aeson (encode)
+import Control.Monad (unless)
+import Data.Aeson (FromJSON (..), encode)
 import Data.ByteString.Lazy.Char8 qualified as BL8
 import Deriving.TaggedJson.TH
 import DerivingViaInstances (exampleTaggedOptions)
@@ -19,7 +20,7 @@ import DerivingViaInstances (exampleTaggedOptions)
 newtype Distance = MkDistance {distance :: Maybe Int}
   deriving stock (Eq, Show)
 
-$(deriveUntagged [DeriveToKeyMap, DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''Distance)
+$(deriveUntagged [DeriveToKeyMap, DeriveToJSON] (exampleTaggedOptions "") ''Distance)
 
 data Turn
   = TurnLeft
@@ -28,6 +29,15 @@ data Turn
   deriving stock (Eq, Show)
 
 $(deriveTagged [DeriveToKeyMap, DeriveToJSON, DeriveFromJSON] "direction" (exampleTaggedOptions "Turn") ''Turn)
+
+-- A type keeps the derived parser and adds to it. The derivation above ends
+-- the declaration group, so the expression below can read `Distance`.
+
+instance FromJSON Distance where
+  parseJSON value = do
+    parsed <- $(mkUntaggedParseJSON (exampleTaggedOptions "") ''Distance) value
+    unless (maybe True (> 0) (distance parsed)) $ fail "a distance must be positive"
+    pure parsed
 
 data Command
   = Forward Distance

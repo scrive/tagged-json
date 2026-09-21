@@ -8,10 +8,12 @@ Any difference between the two derivation strategies fails an assertion here.
 -}
 module TestTemplateHaskell (templateHaskellTests) where
 
-import Data.Aeson (decode, eitherDecode, encode, withObject, (.:))
+import Data.Aeson (Value (..), decode, eitherDecode, encode, withObject, (.:))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (FromJSON (..), ToJSON (..), (.=))
 import Data.Int
-import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..))
+import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
+import Data.Proxy (Proxy (..))
 import Data.Word
 import Deriving.TaggedJson.TH
 import Optics ((&), (?~))
@@ -352,6 +354,95 @@ $(deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (dataNameOptions
 
 -- * Assertions
 
+-- * Types whose instances are written by hand around a spliced expression
+
+-- The types come first, then one derivation splice, then the hand-written
+-- instances. The splice between them is what lets the expressions below reify
+-- these types: `reify` only sees declaration groups that end before it.
+
+-- | Every class this type has comes from an expression, not from a derivation.
+data Plain = Plain {number :: Int, string :: String}
+  deriving stock (Eq, Show)
+
+-- | The tag may be left out on the wire. The parser fills it in first.
+data Shape
+  = ShapeCircle {size :: Int}
+  | ShapeSquare {size :: Int}
+  deriving stock (Eq, Show)
+
+{- | The parser expression carries no type variable, so it fits under an
+instance that has its own.
+-}
+data Envelope a = Envelope {payload :: a, note :: String}
+  deriving stock (Eq, Show)
+
+-- | A twin pair. One schema comes from an expression, the other from a derivation.
+data SchemaBySplice = SchemaBySplice {number :: Int, optional :: Maybe String}
+  deriving stock (Eq, Show)
+
+data SchemaByInstance = SchemaByInstance {number :: Int, optional :: Maybe String}
+  deriving stock (Eq, Show)
+
+-- | A second twin pair, for a type that takes an argument.
+data Box a = Box {contents :: a, label :: String}
+  deriving stock (Eq, Show)
+
+data BoxTwin = BoxTwin {contents :: Int, label :: String}
+  deriving stock (Eq, Show)
+
+instance SchemaDetails SchemaBySplice where
+  schemaName = Just "twin"
+  schemaDescription = Just "twin"
+
+instance SchemaDetails SchemaByInstance where
+  schemaName = Just "twin"
+  schemaDescription = Just "twin"
+
+instance SchemaDetails (Box Int) where
+  schemaName = Just "box"
+
+instance SchemaDetails BoxTwin where
+  schemaName = Just "box"
+
+$( concat
+     <$> sequence
+       [ deriveTagged [DeriveToJSON] "shape" (exampleTaggedOptions "Shape") ''Shape
+       , deriveUntagged [DeriveToJSON] (exampleTaggedOptions "") ''Envelope
+       , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''SchemaBySplice
+       , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''SchemaByInstance
+       , deriveUntagged [DeriveToJSON, DeriveFromJSON] (exampleTaggedOptions "") ''Box
+       , deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (exampleTaggedOptions "") ''BoxTwin
+       ]
+ )
+
+instance ToKeyMap Plain where
+  toPairs = $(mkUntaggedToPairs (exampleTaggedOptions "") ''Plain)
+  toSeries = $(mkUntaggedToSeries (exampleTaggedOptions "") ''Plain)
+
+instance ToJSON Plain where
+  toJSON = $(mkUntaggedToJSON (exampleTaggedOptions "") ''Plain)
+  toEncoding = $(mkUntaggedToEncoding (exampleTaggedOptions "") ''Plain)
+
+instance FromJSON Plain where
+  parseJSON = $(mkUntaggedParseJSON (exampleTaggedOptions "") ''Plain)
+
+instance FromJSON Shape where
+  parseJSON = withObject "Shape" $ \object' ->
+    $(mkTaggedParseJSON "shape" (exampleTaggedOptions "Shape") ''Shape)
+      . Object
+      $ KeyMap.insertWith (\_new old -> old) "shape" (String "circle") object'
+
+instance (FromJSON a) => FromJSON (Envelope a) where
+  parseJSON = $(mkUntaggedParseJSON (exampleTaggedOptions "") ''Envelope)
+
+instance ToSchema SchemaBySplice where
+  declareNamedSchema _ = $(mkUntaggedDeclareNamedSchema (exampleTaggedOptions "") [t|SchemaBySplice|])
+
+instance ToSchema (Box Int) where
+  declareNamedSchema _ = $(mkUntaggedDeclareNamedSchema (exampleTaggedOptions "") [t|Box Int|])
+
+-- * Test trees
+
 templateHaskellTests :: TestTree
 templateHaskellTests =
   testGroup
@@ -360,6 +451,27 @@ templateHaskellTests =
     , toSchemaTests
     , namedSchemaTests
     , miscTests
+    , expressionTests
+    ]
+
+{- | Every test here checks that a spliced expression behaves like the instance
+the derivation would have written.
+-}
+expressionTests :: TestTree
+expressionTests =
+  testGroup
+    "Expressions spliced into hand-written instances"
+    [ testCase "every writer and the parser" $
+        testEncodeDecode (Plain 1 "x") "{\"number\":1,\"string\":\"x\"}"
+    , testCase "a parser that supplies a missing tag" $ do
+        eitherDecode @Shape "{\"size\":3}" @?= Right (ShapeCircle 3)
+        testEncodeDecode (ShapeSquare 4) "{\"shape\":\"square\",\"size\":4}"
+    , testCase "a parser under an instance with its own variables" $
+        testEncodeDecode (Envelope (5 :: Int) "hi") "{\"payload\":5,\"note\":\"hi\"}"
+    , testCase "a schema that matches the derived one" $
+        toSchema (Proxy @SchemaBySplice) @?= toSchema (Proxy @SchemaByInstance)
+    , testCase "a schema for a type applied to an argument" $
+        toSchema (Proxy @(Box Int)) @?= toSchema (Proxy @BoxTwin)
     ]
 
 toFromJsonTests :: TestTree

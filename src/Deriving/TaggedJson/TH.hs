@@ -19,12 +19,42 @@ The splice runs at compile time, so it also reads the 'TaggedOptions' at
 compile time. Every JSON key and tag value becomes a string literal in the
 generated code. The options value must therefore come from another module, or
 from a declaration group above the splice.
+
+A type can have only one instance of a class, so a hand-written instance
+cannot also derive one. The @mk@ functions give the derived code as an
+expression instead, which lets the instance build on it.
+
+@
+instance FromJSON Distance where
+  parseJSON value = do
+    distance <- \$(mkUntaggedParseJSON distanceOptions ''Distance) value
+    unless (isSensible distance) \$ fail "that is not a sensible distance"
+    pure distance
+@
+
+An expression splice reads the type with `reify`, so the type has to be
+declared in an earlier declaration group. The derivation splice that installs
+the other classes already ends that group.
 -}
 module Deriving.TaggedJson.TH (
   -- * Derivation
   TaggedClass (..),
   deriveTagged,
   deriveUntagged,
+
+  -- * The derived code as an expression
+  mkTaggedParseJSON,
+  mkUntaggedParseJSON,
+  mkTaggedToJSON,
+  mkUntaggedToJSON,
+  mkTaggedToEncoding,
+  mkUntaggedToEncoding,
+  mkTaggedToPairs,
+  mkUntaggedToPairs,
+  mkTaggedToSeries,
+  mkUntaggedToSeries,
+  mkTaggedDeclareNamedSchema,
+  mkUntaggedDeclareNamedSchema,
 
   -- * Serialization options
   TaggedOptions (..),
@@ -42,6 +72,8 @@ import Control.Monad (unless, when)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types
 import Data.List (intercalate, nub)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe
 import Data.OpenApi (ToSchema (..))
 import Data.OpenApi qualified as OpenApi
@@ -91,6 +123,93 @@ generate spec = \case
   DeriveToJSON -> toJSONInstance spec
   DeriveFromJSON -> fromJSONInstance spec
   DeriveToSchema -> toSchemaInstance spec
+
+-- * The derived code as an expression
+
+{- | The parser that `deriveTagged` installs, as an expression of type
+@`Value` -> `Parser` a@.
+
+Use it when the type needs a hand-written `FromJSON` instance that builds on
+the derived one, for example to validate the result, to rewrite the input
+first, or to accept a second wire shape.
+
+@
+instance FromJSON Turn where
+  parseJSON value = do
+    turn <- \$(mkTaggedParseJSON "direction" turnOptions ''Turn) value
+    ...
+@
+
+The expression carries no type variable of its own, so it also works inside an
+instance for a type that has parameters.
+-}
+mkTaggedParseJSON :: String -> TaggedOptions -> Name -> Q Exp
+mkTaggedParseJSON tagKey opts typeName = analyse (Just tagKey) opts typeName >>= parseJSONExp
+
+-- | `mkTaggedParseJSON` without a discriminator field.
+mkUntaggedParseJSON :: TaggedOptions -> Name -> Q Exp
+mkUntaggedParseJSON opts typeName = analyse Nothing opts typeName >>= parseJSONExp
+
+-- | The `toJSON` that `deriveTagged` installs, as an expression of type @a -> `Value`@.
+mkTaggedToJSON :: String -> TaggedOptions -> Name -> Q Exp
+mkTaggedToJSON tagKey opts typeName = analyse (Just tagKey) opts typeName >>= toJSONExp
+
+-- | `mkTaggedToJSON` without a discriminator field.
+mkUntaggedToJSON :: TaggedOptions -> Name -> Q Exp
+mkUntaggedToJSON opts typeName = analyse Nothing opts typeName >>= toJSONExp
+
+-- | The `toEncoding` that `deriveTagged` installs, as an expression of type @a -> `Encoding`@.
+mkTaggedToEncoding :: String -> TaggedOptions -> Name -> Q Exp
+mkTaggedToEncoding tagKey opts typeName = analyse (Just tagKey) opts typeName >>= toEncodingExp
+
+-- | `mkTaggedToEncoding` without a discriminator field.
+mkUntaggedToEncoding :: TaggedOptions -> Name -> Q Exp
+mkUntaggedToEncoding opts typeName = analyse Nothing opts typeName >>= toEncodingExp
+
+-- | The `toPairs` that `deriveTagged` installs, as an expression of type @a -> ['Pair']@.
+mkTaggedToPairs :: String -> TaggedOptions -> Name -> Q Exp
+mkTaggedToPairs tagKey opts typeName = analyse (Just tagKey) opts typeName >>= toPairsExp
+
+-- | `mkTaggedToPairs` without a discriminator field.
+mkUntaggedToPairs :: TaggedOptions -> Name -> Q Exp
+mkUntaggedToPairs opts typeName = analyse Nothing opts typeName >>= toPairsExp
+
+-- | The `toSeries` that `deriveTagged` installs, as an expression of type @a -> `Series`@.
+mkTaggedToSeries :: String -> TaggedOptions -> Name -> Q Exp
+mkTaggedToSeries tagKey opts typeName = analyse (Just tagKey) opts typeName >>= toSeriesExp
+
+-- | `mkTaggedToSeries` without a discriminator field.
+mkUntaggedToSeries :: TaggedOptions -> Name -> Q Exp
+mkUntaggedToSeries opts typeName = analyse Nothing opts typeName >>= toSeriesExp
+
+{- | The `declareNamedSchema` that `deriveTagged` installs, as an expression of
+type @`OpenApi.Declare` (`OpenApi.Definitions` `OpenApi.Schema`) `OpenApi.NamedSchema`@.
+
+@
+instance ToSchema Participant where
+  declareNamedSchema _ = do
+    extra <- declareSchemaRef (Proxy \@Text)
+    \$(mkUntaggedDeclareNamedSchema participantOptions [t|Participant|])
+      & mapped % #schema % #properties %~ insert "extra" extra
+@
+
+Unlike the other expressions this one takes the type already applied to its
+arguments, because the generated code names the field types. Pass a closed
+type, or one whose variables are in scope where the splice runs.
+
+The expression applies the `SchemaDetails` hooks of the type, one of which is
+`schemaCustomize`. Splicing it inside the `schemaCustomize` of that same type
+therefore does not terminate. That method already receives the derived schema
+as its argument, so it does not need the splice.
+-}
+mkTaggedDeclareNamedSchema :: String -> TaggedOptions -> Q Type -> Q Exp
+mkTaggedDeclareNamedSchema tagKey opts appliedType =
+  appliedType >>= analyseApplied (Just tagKey) opts >>= declareNamedSchemaExp
+
+-- | `mkTaggedDeclareNamedSchema` without a discriminator field.
+mkUntaggedDeclareNamedSchema :: TaggedOptions -> Q Type -> Q Exp
+mkUntaggedDeclareNamedSchema opts appliedType =
+  appliedType >>= analyseApplied Nothing opts >>= declareNamedSchemaExp
 
 -- * What the splice learns about the type
 
@@ -148,6 +267,56 @@ analyse tagKey opts typeName = do
     SigT ty _ -> stripSig ty
     ty -> ty
 
+{- | Like `analyse`, but for a type that already carries its arguments.
+
+The schema expression names the field types, so their variables have to be the
+ones the caller wrote rather than the ones `reifyDatatype` invents.
+-}
+analyseApplied :: Maybe String -> TaggedOptions -> Type -> Q TypeSpec
+analyseApplied tagKey opts appliedType = do
+  resolved <- resolveTypeSynonyms appliedType
+  let (headType, arguments) = unfoldApplication resolved
+  typeName <- case headType of
+    ConT name -> pure name
+    _notADatatype -> fail $ prefix <> "expected a datatype, but got " <> pprint resolved <> "."
+  spec <- analyse tagKey opts typeName
+  unless (length arguments == length spec.vars) . fail $
+    prefix
+      <> show (nameBase typeName)
+      <> " takes "
+      <> show (length spec.vars)
+      <> " argument(s) but was given "
+      <> show (length arguments)
+      <> "; pass the type applied to all of them."
+  let substitution = Map.fromList (zip spec.vars arguments)
+  pure
+    spec
+      { instanceType = resolved
+      , vars = freeVariables resolved
+      , cons = substituteCon substitution <$> spec.cons
+      }
+
+-- | Split @T a b@ into @T@ and @[a, b]@.
+unfoldApplication :: Type -> (Type, [Type])
+unfoldApplication = go []
+ where
+  go :: [Type] -> Type -> (Type, [Type])
+  go arguments = \case
+    AppT function argument -> go (argument : arguments) function
+    SigT ty _ -> go arguments ty
+    ParensT ty -> go arguments ty
+    ty -> (ty, arguments)
+
+substituteCon :: Map Name Type -> ConSpec -> ConSpec
+substituteCon substitution con = con {fields = substituteField <$> con.fields}
+ where
+  substituteField :: FieldSpec -> FieldSpec
+  substituteField field =
+    field
+      { fieldType = applySubstitution substitution field.fieldType
+      , maybeInner = applySubstitution substitution <$> field.maybeInner
+      }
+
 conSpec :: TaggedOptions -> ConstructorInfo -> Q ConSpec
 conSpec opts info = do
   unless (null (constructorVars info) && null (constructorContext info)) . fail $
@@ -188,18 +357,20 @@ target = \case
   AsPairs -> (\k v -> [|[$k .= $v]|], \field -> [|toPairs $field|])
   AsSeries -> (\k v -> [|$k .= $v|], \field -> [|toSeries $field|])
 
-{- | One clause per constructor. Each clause writes the tag, when there is one,
-and then each field in declaration order.
+{- | One alternative per constructor. Each one writes the tag, when there is
+one, and then each field in declaration order.
 -}
-serializeClauses :: TypeSpec -> Target -> (Q Exp -> Q Exp) -> [Q Clause]
-serializeClauses spec kind wrap = conClause <$> spec.cons
+serializeExp :: TypeSpec -> Target -> (Q Exp -> Q Exp) -> Q Exp
+serializeExp spec kind wrap = do
+  subject <- newName "value"
+  lamE [varP subject] (caseE (varE subject) (conMatch <$> spec.cons))
  where
   (onePair, nested) = target kind
 
-  conClause :: ConSpec -> Q Clause
-  conClause con = do
+  conMatch :: ConSpec -> Q Match
+  conMatch con = do
     bindings <- traverse (const (newName "field")) con.fields
-    clause [conP con.name (varP <$> bindings)] (normalB (wrap [|mconcat $(listE (tagPart <> zipWith fieldPart bindings con.fields))|])) []
+    match (conP con.name (varP <$> bindings)) (normalB (wrap [|mconcat $(listE (tagPart <> zipWith fieldPart bindings con.fields))|])) []
    where
     tagPart :: [Q Exp]
     tagPart = case spec.tagKey of
@@ -215,6 +386,18 @@ serializeClauses spec kind wrap = conClause <$> spec.cons
             [|if isNothing $(varE binding) then mempty else $(onePair (keyE key) (varE binding))|]
         | otherwise -> onePair (keyE key) (varE binding)
 
+toPairsExp :: TypeSpec -> Q Exp
+toPairsExp spec = serializeExp spec AsPairs id
+
+toSeriesExp :: TypeSpec -> Q Exp
+toSeriesExp spec = serializeExp spec AsSeries id
+
+toJSONExp :: TypeSpec -> Q Exp
+toJSONExp spec = serializeExp spec AsPairs (\pairs' -> [|object $pairs'|])
+
+toEncodingExp :: TypeSpec -> Q Exp
+toEncodingExp spec = serializeExp spec AsSeries (\series -> [|pairs $series|])
+
 toKeyMapInstance :: TypeSpec -> Q Dec
 toKeyMapInstance spec =
   instanceFor
@@ -222,8 +405,8 @@ toKeyMapInstance spec =
     ''ToKeyMap
     (constrainField ''ToJSON ''ToKeyMap)
     []
-    [ funD 'toPairs (serializeClauses spec AsPairs id)
-    , funD 'toSeries (serializeClauses spec AsSeries id)
+    [ methodD 'toPairs (toPairsExp spec)
+    , methodD 'toSeries (toSeriesExp spec)
     ]
 
 toJSONInstance :: TypeSpec -> Q Dec
@@ -233,24 +416,24 @@ toJSONInstance spec =
     ''ToJSON
     (constrainField ''ToJSON ''ToKeyMap)
     []
-    [ funD 'toJSON (serializeClauses spec AsPairs (\pairs' -> [|object $pairs'|]))
-    , funD 'toEncoding (serializeClauses spec AsSeries (\series -> [|pairs $series|]))
+    [ methodD 'toJSON (toJSONExp spec)
+    , methodD 'toEncoding (toEncodingExp spec)
     ]
 
 -- * FromJSON
 
 fromJSONInstance :: TypeSpec -> Q Dec
 fromJSONInstance spec =
-  instanceFor spec ''FromJSON (constrainField ''FromJSON ''FromJSON) [] [funD 'parseJSON [parseClause]]
- where
-  parseClause :: Q Clause
-  parseClause = do
-    -- The name starts with an underscore because an untagged constructor with
-    -- no fields never reads the object. Generated code must not trigger
-    -- -Wunused-matches in the module that calls the splice.
-    object' <- newName "_object"
-    clause [] (normalB [|withObject "Object" $(lamE [varP object'] (parseBody object'))|]) []
+  instanceFor spec ''FromJSON (constrainField ''FromJSON ''FromJSON) [] [methodD 'parseJSON (parseJSONExp spec)]
 
+parseJSONExp :: TypeSpec -> Q Exp
+parseJSONExp spec = do
+  -- The name starts with an underscore because an untagged constructor with
+  -- no fields never reads the object. Generated code must not trigger
+  -- -Wunused-matches in the module that calls the splice.
+  object' <- newName "_object"
+  [|withObject "Object" $(lamE [varP object'] (parseBody object'))|]
+ where
   parseBody :: Name -> Q Exp
   parseBody object' = case spec.tagKey of
     Just tagKey -> parseTagged spec object' tagKey
@@ -312,21 +495,7 @@ toSchemaInstance spec =
   instanceFor spec ''ToSchema constrainSchemaField schemaContext [funD 'declareNamedSchema [schemaClause]]
  where
   schemaClause :: Q Clause
-  schemaClause =
-    clause
-      [wildP]
-      (normalB [|$(appTypeE [|taggedNamedSchema|] (pure spec.instanceType)) (T.pack $(stringE spec.schemaName)) <$> $schemaBody|])
-      []
-
-  schemaBody :: Q Exp
-  schemaBody = case spec.cons of
-    [con] -> conSchema spec con
-    branches ->
-      [|
-        do
-          alternatives <- sequence $(listE (conSchema spec <$> branches))
-          pure $ mempty & #oneOf ?~ fmap OpenApi.Inline alternatives
-        |]
+  schemaClause = clause [wildP] (normalB (declareNamedSchemaExp spec)) []
 
   -- `taggedNamedSchema` reads the `ToJSON` and `SchemaDetails` instances of
   -- the type. The `ToSchema` class of openapi3 also has a `Typeable`
@@ -337,6 +506,21 @@ toSchemaInstance spec =
     | otherwise =
         [conT ''Typeable `appT` varT var | var <- spec.vars]
           <> [conT cls `appT` pure spec.instanceType | cls <- [''ToJSON, ''SchemaDetails]]
+
+declareNamedSchemaExp :: TypeSpec -> Q Exp
+declareNamedSchemaExp spec =
+  [|$(appTypeE [|taggedNamedSchema|] (pure spec.instanceType)) (T.pack $(stringE spec.schemaName)) <$> $(schemaBodyExp spec)|]
+
+-- | The schema of the type before `taggedNamedSchema` names it and applies the hooks.
+schemaBodyExp :: TypeSpec -> Q Exp
+schemaBodyExp spec = case spec.cons of
+  [con] -> conSchema spec con
+  branches ->
+    [|
+      do
+        alternatives <- sequence $(listE (conSchema spec <$> branches))
+        pure $ mempty & #oneOf ?~ fmap OpenApi.Inline alternatives
+      |]
 
 -- | The schema of one constructor, with its discriminator property when tagged.
 conSchema :: TypeSpec -> ConSpec -> Q Exp
@@ -406,6 +590,10 @@ namedFieldType :: FieldSpec -> Type
 namedFieldType field = fromMaybe field.fieldType field.maybeInner
 
 -- * Small expression helpers
+
+-- | A class method whose whole definition is one expression.
+methodD :: Name -> Q Exp -> Q Dec
+methodD name body = funD name [clause [] (normalB body) []]
 
 keyE :: String -> Q Exp
 keyE key = [|Key.fromString $(stringE key)|]
