@@ -22,7 +22,7 @@ from a declaration group above the splice.
 
 A type can have only one instance of a class, so a hand-written instance
 cannot also derive one. The @mk@ functions give the derived code as an
-expression instead, which lets the instance build on it.
+expression instead. The hand-written instance then builds on it.
 
 @
 instance FromJSON Distance where
@@ -32,7 +32,7 @@ instance FromJSON Distance where
     pure distance
 @
 
-An expression splice reads the type with `reify`, so the type has to be
+An expression splice reads the type with `reify`, so the type must be
 declared in an earlier declaration group. The derivation splice that installs
 the other classes already ends that group.
 -}
@@ -92,11 +92,11 @@ data TaggedClass
   = DeriveToKeyMap
   | DeriveToJSON
   | DeriveFromJSON
-  | -- | requires a `SchemaDetails` instance for the type
+  | -- | Requires a `SchemaDetails` instance for the type.
     DeriveToSchema
   deriving stock (Eq, Show)
 
-{- | Derive the given classes with a tagged representation, that is, one with a
+{- | Derive the given classes with a tagged representation, i.e. one with a
 discriminator field.
 
 The first argument is the JSON key that holds the constructor tag.
@@ -130,8 +130,8 @@ generate spec = \case
 @`Value` -> `Parser` a@.
 
 Use it when the type needs a hand-written `FromJSON` instance that builds on
-the derived one, for example to validate the result, to rewrite the input
-first, or to accept a second wire shape.
+the derived one. That instance can validate the result, rewrite the input
+first, or accept a second wire shape.
 
 @
 instance FromJSON Turn where
@@ -193,7 +193,7 @@ instance ToSchema Participant where
       & mapped % #schema % #properties %~ insert "extra" extra
 @
 
-Unlike the other expressions this one takes the type already applied to its
+Unlike the other expressions, this one takes the type already applied to its
 arguments, because the generated code names the field types. Pass a closed
 type, or one whose variables are in scope where the splice runs.
 
@@ -269,7 +269,7 @@ analyse tagKey opts typeName = do
 
 {- | Like `analyse`, but for a type that already carries its arguments.
 
-The schema expression names the field types, so their variables have to be the
+The schema expression names the field types, so their variables must be the
 ones the caller wrote rather than the ones `reifyDatatype` invents.
 -}
 analyseApplied :: Maybe String -> TaggedOptions -> Type -> Q TypeSpec
@@ -580,7 +580,7 @@ constrainSchemaField field = case field.key of
   Nothing -> [ConT ''ToSchema `AppT` field.fieldType]
   Just _named -> [ConT ''ToSchema `AppT` namedFieldType field]
 
-{- | The type that a named field is read and written at.
+{- | The type at which the generated code reads and writes a named field.
 
 `.:?`, `.=` and `declareSchemaRef` all act on the argument of an optional
 field. A field of type @Maybe a@ therefore needs a constraint on @a@, not on

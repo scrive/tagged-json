@@ -3,7 +3,7 @@
 {- | Options and @DerivingVia@ aliases shared by "BenchDerivingVia" and
 "BenchTemplateHaskell".
 
-The Template Haskell splices read `benchOptions` at compile time, so it has to
+The Template Haskell splices read `benchOptions` at compile time, so it must
 live in a module of its own.
 -}
 module BenchOptions (

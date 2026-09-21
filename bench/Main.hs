@@ -2,11 +2,12 @@
 
 "BenchDerivingVia" and "BenchTemplateHaskell" declare identical types and read
 the same `BenchOptions.benchOptions`, so the only difference is the strategy.
-`main` checks that both produce identical output before it measures anything.
+`main` makes sure that both produce identical output before it measures
+anything.
 
-Schema derivation is not benchmarked. `toSchema` takes a `Proxy`, so the result
-is a constant that GHC computes once, which makes a repeated measurement
-meaningless. Schema derivation also runs once at startup in a real program.
+The benchmarks leave out schema derivation. `toSchema` takes a `Proxy`, so the
+result is a constant that GHC computes once. A repeated measurement of it means
+nothing. Schema derivation also runs once at startup in a real program.
 -}
 module Main (main) where
 
@@ -44,7 +45,7 @@ comparedWith group =
   bcompare ("$NF == \"DerivingVia\" && $(NF-1) == \"" <> group <> "\"")
 
 {- | A benchmark only means something when both strategies do the same work.
-Stop before measuring if they disagree.
+If they disagree, stop before measuring.
 -}
 checkSameOutput :: IO ()
 checkSameOutput = do

@@ -47,7 +47,7 @@ import Data.Text (Text)
 import Optics hiding (to)
 
 -- This is due to a breaking change introduced in insert-ordered-containers-0.3.0
--- More info are available here:
+-- The details are here:
 --   https://github.com/biocad/openapi3/pull/119
 --   https://github.com/erikd/insert-ordered-containers/pull/8
 --
@@ -113,7 +113,7 @@ data TaggedOptions = TaggedOptions
   , constructorTag :: NameOptions
   , datatypeName :: NameOptions
   , omitNothingFields :: Bool
-  -- ^ only affects the ToKeyMap, ToJSON instances
+  -- ^ affects only the `ToKeyMap` and `ToJSON` instances
   }
   deriving stock (Eq, Show)
 
@@ -187,16 +187,14 @@ camelCase name = case pascalCase name of
 
 -- * ToJSON support
 
-{- | Class `ToKeyMap` is used to produce a key-value map out of an object.
+{- | Produce a key-value map from an object.
 
-It is very similar to `ToJSON`, with the difference that it produces a key-value map,
-instead of Aeson.Value, which is a more general type. This allows us to add tags
-to the map, which would not always be possible with Aeson.Value.
+`ToKeyMap` resembles `ToJSON`, but it returns a key-value map instead of a
+`Value`. A map always accepts a tag. A `Value` does not, because it is the more
+general type.
 
-`ToKeyMap` must be present for all sum constructor arguments to derive
-`ToJSON` via `GTagged`.
-
-`ToKeyMap` Can be automatically derived via `GTagged`.
+Every argument of a sum constructor needs a `ToKeyMap` instance before
+`GTagged` can derive `ToJSON`. `GTagged` derives `ToKeyMap` itself as well.
 -}
 class ToKeyMap a where
   toPairs :: a -> [Pair]
@@ -225,15 +223,14 @@ class SchemaDetails a where
   schemaTagDescription :: Text -> Maybe Text
   schemaTagDescription = const Nothing
 
-{- | Push every schema node's own object @properties@ (and @required@) down into
-the leaves of its @oneOf@, so that each leaf carries the full field set:
-ancestors first, then its own fields.
+{- | Push the @properties@ and @required@ of every schema node down into the
+leaves of its @oneOf@. Each leaf then carries the full field set: the fields of
+its ancestors first, then its own.
 
-This is to ensure no node has both @properties@ and a @oneOf@ at the same time.
-While both schemas are semantically equivalent, distributing the @properties@
-over the @oneOf@s makes the generated schema render faithfully in renderers
-such as Redoc: the order of object fields in the rendered page matches the
-order of declaration in the Haskell record.
+Afterwards no node holds both @properties@ and a @oneOf@. The two shapes mean
+the same thing to a validator, but they do not render the same way. A renderer
+such as Redoc lists the fields of the distributed shape in the order that the
+Haskell record declares them.
 -}
 distributePropertiesOverOneOf :: Schema -> Schema
 distributePropertiesOverOneOf = go mempty []
@@ -307,8 +304,8 @@ propertySchema key isRequired value =
 
 -- * FromJSON support
 
-{- | Apply a default value from 'omittedField' when the key is absent, or
-run the given parser otherwise.
+{- | If the key is absent, apply the default value from 'omittedField'.
+Otherwise run the given parser.
 -}
 applyOmittedField :: forall a. (FromJSON a) => Key -> Object -> Parser a -> Parser a
 applyOmittedField key jsonObject parser = case omittedField @a of

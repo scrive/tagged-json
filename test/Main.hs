@@ -656,13 +656,14 @@ testNameOptions =
             applyNameOptions defaultNameOptions {prefix = ""} "ptXCoord" @?= "ptXCoord"
             applyNameOptions defaultNameOptions {suffix = ""} "ptXCoord" @?= "ptXCoord"
             applyNameOptions defaultNameOptions {prefix = "", suffix = ""} "ptXCoord" @?= "ptXCoord"
-            -- and the short-circuit must not skip the style
+            -- The short-circuit must not skip the style.
             applyNameOptions defaultNameOptions {prefix = "", suffix = "", style = SnakeCase} "ptXCoord"
               @?= "pt_x_coord"
         , testCase "prefix is stripped before the suffix" $
             applyNameOptions defaultNameOptions {prefix = "ab", suffix = "bc"} "abc" @?= "c"
         , testCase "affixes are stripped before the style is applied" $
-            -- stripping after snake_casing would leave "pt_x" unmatched
+            -- If the code stripped the affix after snake_casing, the prefix
+            -- would not match "pt_x" any more.
             applyNameOptions defaultNameOptions {prefix = "pt", style = SnakeCase} "ptXCoord"
               @?= "x_coord"
         , testCase "prefix, suffix and style together" $

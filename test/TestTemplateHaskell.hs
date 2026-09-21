@@ -357,14 +357,14 @@ $(deriveUntagged [DeriveToJSON, DeriveFromJSON, DeriveToSchema] (dataNameOptions
 -- * Types whose instances are written by hand around a spliced expression
 
 -- The types come first, then one derivation splice, then the hand-written
--- instances. The splice between them is what lets the expressions below reify
--- these types: `reify` only sees declaration groups that end before it.
+-- instances. The splice between them lets the expressions below reify these
+-- types. `reify` only sees declaration groups that end before it.
 
 -- | Every class this type has comes from an expression, not from a derivation.
 data Plain = Plain {number :: Int, string :: String}
   deriving stock (Eq, Show)
 
--- | The tag may be left out on the wire. The parser fills it in first.
+-- | The tag can be left out on the wire. The parser fills it in first.
 data Shape
   = ShapeCircle {size :: Int}
   | ShapeSquare {size :: Int}
@@ -454,8 +454,8 @@ templateHaskellTests =
     , expressionTests
     ]
 
-{- | Every test here checks that a spliced expression behaves like the instance
-the derivation would have written.
+{- | Every test here makes sure that a spliced expression behaves like the
+instance that the derivation writes.
 -}
 expressionTests :: TestTree
 expressionTests =
