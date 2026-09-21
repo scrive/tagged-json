@@ -1,0 +1,313 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE CPP #-}
+
+{- | Runtime support that both derivation strategies share:
+"Deriving.TaggedJson" and "Deriving.TaggedJson.TH".
+
+Both strategies produce instances of the classes defined here. A type whose
+instances come from Template Haskell can therefore nest inside a type derived
+via 'Deriving.TaggedJson.GTagged', and the other way round.
+
+This module is not part of the public API. Its version number does not follow
+the Package Versioning Policy.
+-}
+module Deriving.TaggedJson.Internal (
+  -- * Serialization options
+  TaggedOptions (..),
+  defaultTaggedOptions,
+  NameOptions (..),
+  defaultNameOptions,
+  NameStyle (..),
+  applyNameOptions,
+
+  -- * ToJSON support
+  ToKeyMap (..),
+
+  -- * ToSchema support
+  SchemaDetails (..),
+  TagDescription,
+  taggedNamedSchema,
+  constructorSchema,
+  propertySchema,
+  distributePropertiesOverOneOf,
+
+  -- * FromJSON support
+  applyOmittedField,
+) where
+
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types
+import Data.Char (isUpper, toLower, toUpper)
+import Data.List (stripPrefix)
+import Data.Maybe
+import Data.OpenApi (OpenApiType (..), Schema (..))
+import Data.OpenApi qualified as OpenApi
+import Data.Text (Text)
+import Optics hiding (to)
+
+-- This is due to a breaking change introduced in insert-ordered-containers-0.3.0
+-- The details are here:
+--   https://github.com/biocad/openapi3/pull/119
+--   https://github.com/erikd/insert-ordered-containers/pull/8
+--
+#if !MIN_VERSION_openapi3(3,2,5)
+import Data.HashMap.Strict.InsOrd qualified as HMSI
+#else
+import Data.HashMap.Strict.InsOrd.Compat qualified as HMSI
+#endif
+
+-- * Serialization options
+
+{- | How a Haskell name is re-spelled in JSON, after 'NameOptions' removes the
+affixes.
+
+'SnakeCase' and 'KebabCase' only insert separators, so you can always recover
+the original name. 'CamelCase' and 'PascalCase' must join the words back
+together. They cannot recover a name that contains a run of capitals. See
+'nameWords'.
+-}
+data NameStyle
+  = -- | Leave the name as it is.
+    AsIs
+  | -- | @objectWithTag@ -> @object_with_tag@
+    SnakeCase
+  | -- | @objectWithTag@ -> @object-with-tag@
+    KebabCase
+  | -- | @object_with_tag@ -> @objectWithTag@
+    CamelCase
+  | -- | @object_with_tag@ -> @ObjectWithTag@
+    PascalCase
+  | -- | @ObjectWithTag@ -> @objectwithtag@
+    LowerCase
+  | -- | @ObjectWithTag@ -> @OBJECTWITHTAG@
+    UpperCase
+  deriving stock (Eq, Show)
+
+{- | How to derive the JSON spelling of one kind of Haskell name: a record
+selector, a constructor name or a datatype name.
+
+'applyNameOptions' removes 'prefix' first, then 'suffix', then applies 'style'
+to what remains. An affix that is not present leaves the name unchanged.
+-}
+data NameOptions = NameOptions
+  { prefix :: String
+  -- ^ the affix to remove from the start of the name
+  , suffix :: String
+  -- ^ the affix to remove from the end of the name
+  , style :: NameStyle
+  }
+  deriving stock (Eq, Show)
+
+-- | Remove no affix and apply no style.
+defaultNameOptions :: NameOptions
+defaultNameOptions =
+  NameOptions
+    { prefix = ""
+    , suffix = ""
+    , style = AsIs
+    }
+
+data TaggedOptions = TaggedOptions
+  { fieldLabel :: NameOptions
+  , constructorTag :: NameOptions
+  , datatypeName :: NameOptions
+  , omitNothingFields :: Bool
+  -- ^ affects only the `ToKeyMap` and `ToJSON` instances
+  }
+  deriving stock (Eq, Show)
+
+defaultTaggedOptions :: TaggedOptions
+defaultTaggedOptions =
+  TaggedOptions
+    { fieldLabel = defaultNameOptions
+    , constructorTag = defaultNameOptions
+    , datatypeName = defaultNameOptions
+    , omitNothingFields = False
+    }
+
+-- | Derive the JSON spelling of a Haskell name.
+applyNameOptions :: NameOptions -> String -> String
+applyNameOptions opts = applyNameStyle opts.style . dropSuffix opts.suffix . dropPrefix opts.prefix
+ where
+  dropPrefix :: String -> String -> String
+  dropPrefix "" name = name
+  dropPrefix affix name = fromMaybe name $ stripPrefix affix name
+
+  -- The empty case needs its own equation. The general one reverses the name
+  -- twice, and most options remove no suffix.
+  dropSuffix :: String -> String -> String
+  dropSuffix "" name = name
+  dropSuffix affix name = maybe name reverse . stripPrefix (reverse affix) $ reverse name
+
+applyNameStyle :: NameStyle -> String -> String
+applyNameStyle = \case
+  AsIs -> id
+  SnakeCase -> camelTo2 '_'
+  KebabCase -> camelTo2 '-'
+  CamelCase -> camelCase
+  PascalCase -> pascalCase
+  LowerCase -> fmap toLower
+  UpperCase -> fmap toUpper
+
+{- | Split a name into words on @_@, @-@ and lower-to-upper boundaries.
+
+A run of capitals counts as a single word, so @HTTPServer@ splits into
+@["HTTPServer"]@ rather than @["HTTP", "Server"]@.
+-}
+nameWords :: String -> [String]
+nameWords = filter (not . null) . go ""
+ where
+  go :: String -> String -> [String]
+  go acc = \case
+    [] -> [reverse acc]
+    c : cs
+      | c == '_' || c == '-' -> reverse acc : go "" cs
+      | isUpper c, followsLower acc -> reverse acc : go [c] cs
+      | otherwise -> go (c : acc) cs
+
+  -- `acc` is reversed, so its head is the previously consumed character.
+  followsLower :: String -> Bool
+  followsLower = \case
+    previous : _ -> not $ isUpper previous
+    [] -> False
+
+pascalCase :: String -> String
+pascalCase = concatMap capitalize . nameWords
+ where
+  capitalize :: String -> String
+  capitalize = \case
+    [] -> []
+    c : cs -> toUpper c : fmap toLower cs
+
+camelCase :: String -> String
+camelCase name = case pascalCase name of
+  [] -> []
+  c : cs -> toLower c : cs
+
+-- * ToJSON support
+
+{- | Produce a key-value map from an object.
+
+`ToKeyMap` resembles `ToJSON`, but it returns a key-value map instead of a
+`Value`. A map always accepts a tag. A `Value` does not, because it is the more
+general type.
+
+Every argument of a sum constructor needs a `ToKeyMap` instance before
+`GTagged` can derive `ToJSON`. `GTagged` derives `ToKeyMap` itself as well.
+-}
+class ToKeyMap a where
+  toPairs :: a -> [Pair]
+  toSeries :: a -> Series
+
+-- * ToSchema support
+
+-- | Set custom properties for the `Schema` derived via `GTagged`.
+class SchemaDetails a where
+  schemaName :: Maybe Text
+  schemaName = Nothing
+
+  schemaDescription :: Maybe Text
+  schemaDescription = Nothing
+
+  schemaExample :: Maybe a
+  schemaExample = Nothing
+
+  schemaDefault :: Maybe a
+  schemaDefault = Nothing
+
+  -- | Modify the derived `Schema` arbitrarily.
+  schemaCustomize :: Schema -> Schema
+  schemaCustomize = id
+
+  schemaTagDescription :: Text -> Maybe Text
+  schemaTagDescription = const Nothing
+
+{- | Push the @properties@ and @required@ of every schema node down into the
+leaves of its @oneOf@. Each leaf then carries the full field set: the fields of
+its ancestors first, then its own.
+
+Afterwards no node holds both @properties@ and a @oneOf@. The two shapes mean
+the same thing to a validator, but they do not render the same way. A renderer
+such as Redoc lists the fields of the distributed shape in the order that the
+Haskell record declares them.
+-}
+distributePropertiesOverOneOf :: Schema -> Schema
+distributePropertiesOverOneOf = go mempty []
+ where
+  go :: HMSI.InsOrdHashMap Text (OpenApi.Referenced Schema) -> [Text] -> Schema -> Schema
+  go accProps accReq s = case s ^. #oneOf of
+    Nothing ->
+      s
+        & #properties %~ (accProps <>)
+        & #required %~ (accReq <>)
+    Just branches ->
+      s
+        & #properties .~ mempty
+        & #required .~ []
+        & #oneOf
+          ?~ fmap
+            (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
+            branches
+
+{- | The description that a generated schema attaches to each discriminator
+value.
+
+'schemaTagDescription' supplies it. The key is the tag as it appears in JSON,
+i.e. after 'constructorTag' applies its 'NameOptions' to the constructor name.
+-}
+type TagDescription = Text -> Maybe Text
+
+{- | Finish a derived schema: give it a name, apply the 'SchemaDetails' hooks
+and push each node's properties down into its @oneOf@ branches.
+-}
+taggedNamedSchema :: forall a. (ToJSON a, SchemaDetails a) => Text -> Schema -> OpenApi.NamedSchema
+taggedNamedSchema derivedName schema =
+  OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
+    schema
+      & #type ?~ OpenApiObject
+      & #title ?~ name
+      & #description .~ schemaDescription @a
+      & #example .~ fmap toJSON (schemaExample @a)
+      & #default .~ fmap toJSON (schemaDefault @a)
+ where
+  name :: Text
+  name = fromMaybe derivedName (schemaName @a)
+
+{- | Add the discriminator property for one constructor to its schema, and
+title the schema with the tag value.
+-}
+constructorSchema :: Text -> TagDescription -> Key -> Schema -> Schema
+constructorSchema tagValue tagDescription key schema =
+  schema
+    & #type ?~ OpenApiObject
+    & #title ?~ tagValue
+    & over #required (tagKey :)
+    & over #properties (HMSI.union $ HMSI.singleton tagKey tagSchema)
+ where
+  tagKey :: Text
+  tagKey = Key.toText key
+  tagSchema :: OpenApi.Referenced Schema
+  tagSchema =
+    OpenApi.Inline $
+      mempty
+        & #type ?~ OpenApiString
+        & #enum ?~ [String tagValue]
+        & #description .~ tagDescription tagValue
+
+-- | A schema with one property, required or not.
+propertySchema :: Text -> Bool -> OpenApi.Referenced Schema -> Schema
+propertySchema key isRequired value =
+  mempty
+    & #properties .~ HMSI.singleton key value
+    & #required .~ [key | isRequired]
+
+-- * FromJSON support
+
+{- | If the key is absent, apply the default value from 'omittedField'.
+Otherwise run the given parser.
+-}
+applyOmittedField :: forall a. (FromJSON a) => Key -> Object -> Parser a -> Parser a
+applyOmittedField key jsonObject parser = case omittedField @a of
+  Just def | not (key `KeyMap.member` jsonObject) -> pure def
+  _otherwise -> parser

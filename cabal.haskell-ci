@@ -1,3 +1,4 @@
+benchmarks: True
 branches: main
 cabal-check: False
 doctest: False

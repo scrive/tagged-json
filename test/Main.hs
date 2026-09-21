@@ -3,21 +3,17 @@
 module Main where
 
 import Data.Aeson
-import Data.ByteString.Lazy (ByteString)
-import Data.Char
 import Data.Int
 import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
-import Data.OpenApi.Declare
 import Data.Proxy
-import Data.Text (Text)
 import Data.Word
 import Deriving.TaggedJson
-import Deriving.TaggedJson qualified as Tagged
 import GHC.Generics
 import Optics
 import Test.Tasty
 import Test.Tasty.HUnit
 import TestTaggedJson
+import TestTemplateHaskell (templateHaskellTests)
 
 allTests :: TestTree
 allTests =
@@ -31,6 +27,9 @@ allTests =
     , testOmittedField
     , testDualPrefix
     , testGeneric1
+    , testNameOptions
+    , testSchemaTagDescription
+    , templateHaskellTests
     ]
 
 -- Define datatypes with different TaggedJSON derivations.
@@ -386,15 +385,15 @@ toSchemaTests =
         testToSchema @MaybeType "{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"title\":\"maybe_type\",\"type\":\"object\"}"
     ]
 
--- Testing datatypeNameModifier and schemaName
+-- Testing datatypeName and schemaName
 
 data WithNameModifierOption (bool :: Bool)
 
 instance HasTaggedOptions (WithNameModifierOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = fmap toLower}
+  taggedOptions = dataNameOptions LowerCase
 
 instance HasTaggedOptions (WithNameModifierOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.datatypeNameModifier = id}
+  taggedOptions = dataNameOptions AsIs
 
 type WithNameModifierTaggedJSON bool = GUntagged (WithNameModifierOption bool)
 
@@ -427,6 +426,51 @@ toNamedSchemaTests =
         testNamedSchema @ModifiedSchemaName "modifiedschemaname"
     , testCase "SetSchemaName" $
         testNamedSchema @SetSchemaName "NewSchemaName"
+    ]
+
+-- Testing schemaTagDescription
+
+{- | The lookup happens once per constructor tag. The key is the tag as it
+appears in JSON, i.e. after `constructorTag` applies its `NameOptions` to the
+constructor name.
+-}
+data TagDescribed
+  = TagDescribedFirst Pair
+  | TagDescribedSecond
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "TagDescribed" "tag" TagDescribed
+
+instance SchemaDetails TagDescribed where
+  schemaTagDescription = \case
+    "first" -> Just "The first variant"
+    _otherwise -> Nothing
+
+-- | A type with one constructor reaches `constructorSchema` by another route.
+newtype TagDescribedSingle = MkTagDescribedSingle Pair
+  deriving stock (Eq, Show, Generic)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged "Mk" "tag" TagDescribedSingle
+
+instance SchemaDetails TagDescribedSingle where
+  schemaTagDescription = const $ Just "Always described"
+
+-- | The Generic1 path overwrites `tagDescription` at its own call site.
+newtype TagDescribedParam a = TagDescribedParam {tdpInner :: a}
+  deriving stock (Eq, Show, Generic1)
+  deriving (ToJSON, FromJSON, ToSchema) via Tagged1 "" "tag" TagDescribedParam a
+
+instance SchemaDetails (TagDescribedParam a) where
+  schemaTagDescription = const $ Just "Parameterised tag"
+
+testSchemaTagDescription :: TestTree
+testSchemaTagDescription =
+  testGroup
+    "schemaTagDescription"
+    [ testCase "applied per tag, omitted where Nothing" $
+        testToSchema @TagDescribed "{\"oneOf\":[{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"tag\":{\"description\":\"The first variant\",\"enum\":[\"first\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"tag\",\"x\",\"y\"],\"title\":\"first\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"second\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"second\",\"type\":\"object\"}],\"title\":\"tag_described\",\"type\":\"object\"}"
+    , testCase "single constructor" $
+        testToSchema @TagDescribedSingle "{\"properties\":{\"tag\":{\"description\":\"Always described\",\"enum\":[\"tag_described_single\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"tag\",\"x\",\"y\"],\"title\":\"tag_described_single\",\"type\":\"object\"}"
+    , testCase "Generic1" $
+        testToSchema @(TagDescribedParam Int) "{\"properties\":{\"tag\":{\"description\":\"Parameterised tag\",\"enum\":[\"tag_described_param\"],\"type\":\"string\"},\"tdp_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"tag\",\"tdp_inner\"],\"title\":\"tag_described_param\",\"type\":\"object\"}"
     ]
 
 -- Testing Custom instances
@@ -477,29 +521,15 @@ testCustomInstances =
     testCase "ToJSON" $
       testEncodeDecode (Custom $ MkCustomData 5 False) "{\"tag\":\"custom\",\"v1\":5,\"v2\":false}"
 
-testToSchema :: forall a. (ToSchema a) => ByteString -> Assertion
-testToSchema s = do
-  encode (toSchema $ Proxy @a) @?= s
-
-testNamedSchema :: forall a. (ToSchema a) => Text -> Assertion
-testNamedSchema s = do
-  let namedSchema = undeclare (declareNamedSchema $ Proxy @a)
-  namedSchema._namedSchemaName @?= Just s
-
-testEncodeDecode :: (ToJSON a, FromJSON a, Eq a, Show a) => a -> ByteString -> Assertion
-testEncodeDecode o s = do
-  eitherDecode s @?= Right o
-  encode o @?= s
-
 -- Testing omitNothingFields
 
 data OmitNothingOption (bool :: Bool)
 
 instance HasTaggedOptions (OmitNothingOption 'True) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = True}
+  taggedOptions = omitNothingOptions True
 
 instance HasTaggedOptions (OmitNothingOption 'False) where
-  taggedOptions = defaultTaggedOptions {Tagged.omitNothingFields = False}
+  taggedOptions = omitNothingOptions False
 
 type OmitNothingTaggedJSON onf = GUntagged (OmitNothingOption onf)
 
@@ -577,6 +607,75 @@ testDualPrefix =
     , testCase "decode ConB" $
         eitherDecode "{\"type\":\"b\",\"val\":0}" @?= Right (ConB 0)
     ]
+
+-- Testing NameOptions
+
+{- | 'applyNameOptions' strips the prefix, then the suffix, then applies the
+style to what remains.
+-}
+testNameOptions :: TestTree
+testNameOptions =
+  testGroup
+    "NameOptions"
+    [ testGroup
+        "NameStyle"
+        [ testCase "AsIs" $ applyStyle AsIs "objectWithTag" @?= "objectWithTag"
+        , testCase "SnakeCase" $ do
+            applyStyle SnakeCase "objectWithTag" @?= "object_with_tag"
+            -- A digit does not start a new word.
+            applyStyle SnakeCase "SumProduct1" @?= "sum_product1"
+        , testCase "KebabCase" $
+            applyStyle KebabCase "objectWithTag" @?= "object-with-tag"
+        , testCase "CamelCase" $ do
+            applyStyle CamelCase "object_with_tag" @?= "objectWithTag"
+            applyStyle CamelCase "object-with-tag" @?= "objectWithTag"
+            applyStyle CamelCase "ObjectWithTag" @?= "objectWithTag"
+        , testCase "PascalCase" $ do
+            applyStyle PascalCase "object_with_tag" @?= "ObjectWithTag"
+            applyStyle PascalCase "objectWithTag" @?= "ObjectWithTag"
+        , testCase "LowerCase" $ applyStyle LowerCase "ObjectWithTag" @?= "objectwithtag"
+        , testCase "UpperCase" $ applyStyle UpperCase "ObjectWithTag" @?= "OBJECTWITHTAG"
+        , testCase "runs of capitals are a single word" $ do
+            -- A documented limit: CamelCase and PascalCase cannot recover the
+            -- original spelling of an acronym.
+            applyStyle SnakeCase "HTTPServer" @?= "http_server"
+            applyStyle PascalCase "HTTPServer" @?= "Httpserver"
+        ]
+    , testGroup
+        "affixes"
+        [ testCase "prefix is stripped" $
+            applyNameOptions defaultNameOptions {prefix = "pt"} "ptX" @?= "X"
+        , testCase "suffix is stripped" $
+            applyNameOptions defaultNameOptions {suffix = "Field"} "xField" @?= "x"
+        , testCase "stripping is total" $ do
+            applyNameOptions defaultNameOptions {prefix = "zz"} "ptX" @?= "ptX"
+            applyNameOptions defaultNameOptions {suffix = "zz"} "ptX" @?= "ptX"
+        , testCase "an empty affix leaves the name alone" $ do
+            -- `dropPrefix` and `dropSuffix` have a separate equation for "".
+            -- These cases must keep agreeing with the general equation.
+            applyNameOptions defaultNameOptions {prefix = ""} "ptXCoord" @?= "ptXCoord"
+            applyNameOptions defaultNameOptions {suffix = ""} "ptXCoord" @?= "ptXCoord"
+            applyNameOptions defaultNameOptions {prefix = "", suffix = ""} "ptXCoord" @?= "ptXCoord"
+            -- The short-circuit must not skip the style.
+            applyNameOptions defaultNameOptions {prefix = "", suffix = "", style = SnakeCase} "ptXCoord"
+              @?= "pt_x_coord"
+        , testCase "prefix is stripped before the suffix" $
+            applyNameOptions defaultNameOptions {prefix = "ab", suffix = "bc"} "abc" @?= "c"
+        , testCase "affixes are stripped before the style is applied" $
+            -- If the code stripped the affix after snake_casing, the prefix
+            -- would not match "pt_x" any more.
+            applyNameOptions defaultNameOptions {prefix = "pt", style = SnakeCase} "ptXCoord"
+              @?= "x_coord"
+        , testCase "prefix, suffix and style together" $
+            applyNameOptions
+              defaultNameOptions {prefix = "get", suffix = "Value", style = SnakeCase}
+              "getUserIdValue"
+              @?= "user_id"
+        ]
+    ]
+ where
+  applyStyle :: NameStyle -> String -> String
+  applyStyle s = applyNameOptions defaultNameOptions {style = s}
 
 main :: IO ()
 main = defaultMain allTests

@@ -31,7 +31,11 @@ source-repository head
   location: https://github.com/scrive/tagged-json.git
 
 library
-  exposed-modules:    Deriving.TaggedJson
+  exposed-modules:
+    Deriving.TaggedJson
+    Deriving.TaggedJson.TH
+
+  other-modules:      Deriving.TaggedJson.Internal
   hs-source-dirs:     src
   default-language:   GHC2021
   default-extensions:
@@ -58,10 +62,13 @@ library
   build-depends:
     , aeson                      >=2.0  && <2.4
     , base                       >=4.16 && <5
+    , containers
     , insert-ordered-containers
     , openapi3
     , optics
+    , template-haskell           >=2.18 && <2.24
     , text
+    , th-abstraction             >=0.5  && <0.8
 
 executable tagged-json-example
   main-is:          Main.hs
@@ -70,6 +77,7 @@ executable tagged-json-example
     DerivingVia
     DerivingViaInstances
     GenericInstances
+    TemplateHaskell
 
   default-language: GHC2021
   ghc-options:      -Wall
@@ -84,7 +92,10 @@ test-suite tagged-json-test
   type:               exitcode-stdio-1.0
   main-is:            Main.hs
   hs-source-dirs:     test
-  other-modules:      TestTaggedJson
+  other-modules:
+    TestTaggedJson
+    TestTemplateHaskell
+
   default-language:   GHC2021
   default-extensions:
     DataKinds
@@ -116,4 +127,44 @@ test-suite tagged-json-test
     , tagged-json
     , tasty
     , tasty-hunit
+    , text
+
+benchmark tagged-json-bench
+  type:               exitcode-stdio-1.0
+  main-is:            Main.hs
+  hs-source-dirs:     bench
+  other-modules:
+    BenchDerivingVia
+    BenchOptions
+    BenchTemplateHaskell
+
+  default-language:   GHC2021
+  default-extensions:
+    DataKinds
+    DerivingStrategies
+    DerivingVia
+    DuplicateRecordFields
+    GADTs
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    RecordWildCards
+    StrictData
+    TypeFamilies
+    UndecidableInstances
+
+  ghc-options:
+    -Werror -Wall -Wcompat -Wprepositive-qualified-module
+    -Winvalid-haddock -Wmissing-deriving-strategies -Wpartial-fields
+    -Wno-unticked-promoted-constructors -Woperator-whitespace
+
+  build-depends:
+    , aeson
+    , base
+    , bytestring
+    , openapi3
+    , tagged-json
+    , tasty-bench
     , text

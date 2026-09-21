@@ -3,25 +3,25 @@
 
 module GenericInstances (genericInstances) where
 
-import Data.Aeson hiding (constructorTagModifier, fieldLabelModifier, genericParseJSON, genericToJSON, omitNothingFields)
+import Data.Aeson hiding (genericParseJSON, genericToJSON, omitNothingFields)
 import Data.ByteString.Lazy.Char8 qualified as BL8
 import Data.OpenApi (ToSchema (..))
 import GHC.Generics (Generic)
 
-import Data.List (stripPrefix)
-import Data.Maybe (fromJust)
 import Deriving.TaggedJson
 
+-- | Remove @affix@ from the start of a name, then convert the rest to snake_case.
+strippedSnakeCase :: String -> NameOptions
+strippedSnakeCase affix = defaultNameOptions {prefix = affix, style = SnakeCase}
+
 options :: String -> TaggedOptions
-options prefix =
+options affix =
   defaultTaggedOptions
-    { fieldLabelModifier = snakeCase . fromJust . stripPrefix prefix
-    , constructorTagModifier = snakeCase . fromJust . stripPrefix prefix
-    , datatypeNameModifier = snakeCase
+    { fieldLabel = strippedSnakeCase affix
+    , constructorTag = strippedSnakeCase affix
+    , datatypeName = defaultNameOptions {style = SnakeCase}
     , omitNothingFields = True
     }
- where
-  snakeCase = camelTo2 '_'
 
 data Command
   = Forward Distance
