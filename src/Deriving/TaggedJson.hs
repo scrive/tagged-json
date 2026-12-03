@@ -464,45 +464,6 @@ class SchemaDetails a where
   schemaTagDescription :: Text -> Maybe Text
   schemaTagDescription = const Nothing
 
-{- | Push every schema node's own object @properties@ (and @required@) down into
-the leaves of its @oneOf@, so that each leaf carries the full field set:
-ancestors first, then its own fields.
-
-This is to ensure no node has both @properties@ and a @oneOf@ at the same time.
-While both schemas are semantically equivalent, distributing the @properties@
-over the @oneOf@s makes the generated schema render faithfully in renderers
-such as Redoc: the order of object fields in the rendered page matches the
-order of declaration in the Haskell record.
-
-Properties can't be pushed into referenced schemas, so a node whose @oneOf@
-has a referenced branch keeps them.
--}
-distributePropertiesOverOneOf :: Schema -> Schema
-distributePropertiesOverOneOf = go mempty []
- where
-  go :: HMSI.InsOrdHashMap Text (OpenApi.Referenced Schema) -> [Text] -> Schema -> Schema
-  go accProps accReq s = case s ^. #oneOf of
-    Nothing ->
-      s
-        & #properties %~ (accProps <>)
-        & #required %~ (accReq <>)
-    Just branches
-      | any isReference branches ->
-          s
-            & #properties %~ (accProps <>)
-            & #required %~ (accReq <>)
-    Just branches ->
-      s
-        & #properties .~ mempty
-        & #required .~ []
-        & #oneOf
-          ?~ fmap
-            (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
-            branches
-  isReference = \case
-    OpenApi.Ref _ -> True
-    OpenApi.Inline _ -> False
-
 declareBranchSchemas :: Text -> Schema -> Declare (OpenApi.Definitions Schema) Schema
 declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #oneOf) of
   (Just discriminator, Just branches) -> do
@@ -537,7 +498,7 @@ genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataNa
 genericDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
-  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @a . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @a $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -694,7 +655,7 @@ genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyl
 genericLiftDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
-  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @b . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @b $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
