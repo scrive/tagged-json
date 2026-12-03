@@ -34,6 +34,7 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
+import Data.Char (isAlphaNum)
 import Data.Coerce
 import Data.Kind
 import Data.List (intercalate)
@@ -472,6 +473,9 @@ While both schemas are semantically equivalent, distributing the @properties@
 over the @oneOf@s makes the generated schema render faithfully in renderers
 such as Redoc: the order of object fields in the rendered page matches the
 order of declaration in the Haskell record.
+
+Properties can't be pushed into referenced schemas, so a node whose @oneOf@
+has a referenced branch keeps them.
 -}
 distributePropertiesOverOneOf :: Schema -> Schema
 distributePropertiesOverOneOf = go mempty []
@@ -482,6 +486,11 @@ distributePropertiesOverOneOf = go mempty []
       s
         & #properties %~ (accProps <>)
         & #required %~ (accReq <>)
+    Just branches
+      | any isReference branches ->
+          s
+            & #properties %~ (accProps <>)
+            & #required %~ (accReq <>)
     Just branches ->
       s
         & #properties .~ mempty
@@ -490,6 +499,35 @@ distributePropertiesOverOneOf = go mempty []
           ?~ fmap
             (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
             branches
+  isReference = \case
+    OpenApi.Ref _ -> True
+    OpenApi.Inline _ -> False
+
+declareBranchSchemas :: Text -> Schema -> Declare (OpenApi.Definitions Schema) Schema
+declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #oneOf) of
+  (Just discriminator, Just branches) -> do
+    declaredBranches <- traverse (declareBranch discriminator) branches
+    let branchMapping = HMSI.fromList [(tag, "#/components/schemas/" <> branchName) | (Just (tag, branchName), _) <- declaredBranches]
+    pure $
+      schema
+        & #oneOf ?~ fmap snd declaredBranches
+        & #discriminator ?~ (discriminator & #mapping %~ (<> branchMapping))
+  _otherwise -> pure schema
+ where
+  declareBranch discriminator = \case
+    OpenApi.Inline branch | Just tag <- branchTag discriminator branch -> do
+      let branchName = name <> "_" <> T.map schemaNameChar tag
+      branchSchema <- declareBranchSchemas branchName branch
+      declareSchemaChecked ("the " <> show tag <> " branch of " <> show name) branchName branchSchema
+      pure (Just (tag, branchName), OpenApi.Ref (OpenApi.Reference branchName))
+    branch -> pure (Nothing, branch)
+  schemaNameChar c = if isAlphaNum c || c `elem` ("._-" :: String) then c else '_'
+
+branchTag :: OpenApi.Discriminator -> Schema -> Maybe Text
+branchTag discriminator branch =
+  case HMSI.lookup (discriminator ^. #propertyName) (branch ^. #properties) of
+    Just (OpenApi.Inline tagSchema) | Just [String tag] <- tagSchema ^. #enum -> Just tag
+    _otherwise -> branch ^. #title
 
 {- | Automatic deriving of `ToSchema` via `GTagged`.
 
@@ -499,7 +537,7 @@ genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataNa
 genericDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @a . distributePropertiesOverOneOf $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -656,7 +694,7 @@ genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyl
 genericLiftDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @b . distributePropertiesOverOneOf $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -682,18 +720,27 @@ declareSchemaRefChecked proxy = do
     OpenApi.NamedSchema (Just name) schema -> do
       declared <- looks (HMSI.lookup name)
       case declared of
-        Just declaredSchema | declaredSchema /= schema -> error $ schemaNameClashMessage @a name declaredSchema schema
+        Just declaredSchema | declaredSchema /= schema -> error $ schemaNameClashMessage ("the Haskell type " <> show (typeRep proxy)) name declaredSchema schema
         _otherwise -> pure ()
     OpenApi.NamedSchema Nothing _ -> pure ()
   OpenApi.declareSchemaRef proxy
 
-schemaNameClashMessage :: forall a. (Typeable a) => Text -> Schema -> Schema -> String
-schemaNameClashMessage name declaredSchema schema =
+declareSchemaChecked :: String -> Text -> Schema -> Declare (OpenApi.Definitions Schema) ()
+declareSchemaChecked source name schema = do
+  declared <- looks (HMSI.lookup name)
+  case declared of
+    Nothing -> declare $ HMSI.singleton name schema
+    Just declaredSchema
+      | declaredSchema /= schema -> error $ schemaNameClashMessage source name declaredSchema schema
+      | otherwise -> pure ()
+
+schemaNameClashMessage :: String -> Text -> Schema -> Schema -> String
+schemaNameClashMessage source name declaredSchema schema =
   unlines
     [ "tagged-json: schema name " <> show name <> " is already declared with a different schema."
-    , "  Haskell type: " <> show (typeRep (Proxy @a))
+    , "  declaring:    " <> source
     , "  declared:     " <> showSchema declaredSchema
-    , "  this type:    " <> showSchema schema
+    , "  this schema:  " <> showSchema schema
     , "Set schemaName for one of the types to make the names unique."
     ]
  where

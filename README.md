@@ -55,8 +55,11 @@ cabal run tagged-json-example
 ## Notes
 
 - If a datatype has multiple constructors, `tagKey` must be set.
+- The schema of a sum type is a `oneOf` with a `discriminator` on the tag field. Each constructor's
+  schema is declared separately, named `<type schema name>_<tag value>`, and referenced from the
+  `oneOf` and the discriminator's `mapping`.
 - Schema names come from the datatype names, so two types with the same name (or two instantiations of
-  a parameterised type) get the same schema name. When a field of a derived type refers to a schema whose
-  name is already declared with a different schema, declaring the schema fails with an error. Set
-  `schemaName` to make the names unique. Clashes between schemas that tagged-json doesn't declare itself
-  are not detected.
+  a parameterised type) get the same schema name. When a field of a derived type, or a constructor of a
+  derived sum type, needs a schema name that is already declared with a different schema, declaring the
+  schema fails with an error. Set `schemaName` to make the names unique. Clashes between schemas that
+  tagged-json doesn't declare itself are not detected.
