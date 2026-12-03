@@ -31,6 +31,7 @@ allTests =
     , toSchemaTests
     , toNamedSchemaTests
     , schemaNameClashTests
+    , positionalOneOfTests
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
@@ -502,6 +503,33 @@ instance ToSchema Inner where
   declareNamedSchema _ = do
     outer <- OpenApi.declareSchemaRef (Proxy @Outer)
     pure $ NamedSchema (Just "inner") $ mempty & #type ?~ OpenApiArray & #items ?~ OpenApiItemsObject outer
+
+data TwoSums = TwoSums NestedSumType Variant
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" TwoSums
+
+instance SchemaDetails TwoSums
+
+data SumAndProduct = SumAndProduct NestedSumType Triple
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" SumAndProduct
+
+instance SchemaDetails SumAndProduct
+
+positionalOneOfTests :: TestTree
+positionalOneOfTests =
+  testGroup
+    "Positional arguments with a oneOf"
+    [ testCase "Two arguments with a oneOf" $ do
+        result <- try @ErrorCall $ declareDefinitions @TwoSums
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: two positional constructor arguments both have a oneOf schema." `isPrefixOf` message
+          Right _ -> assertFailure "expected a oneOf clash"
+    , testCase "One argument with a oneOf" $ do
+        definitions <- declareDefinitions @SumAndProduct
+        length definitions @?= 3
+    ]
 
 declareDefinitions :: forall a. (ToSchema a) => IO (OpenApi.Definitions Schema)
 declareDefinitions = do

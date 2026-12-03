@@ -63,3 +63,6 @@ cabal run tagged-json-example
   derived sum type, needs a schema name that is already declared with a different schema, declaring the
   schema fails with an error. Set `schemaName` to make the names unique. Clashes between schemas that
   tagged-json doesn't declare itself are not detected.
+- The schemas of a constructor's positional arguments are merged into one schema, which can hold only
+  one `oneOf`. If two positional arguments have a schema with a `oneOf` (for example, two sum types),
+  declaring the schema fails with an error. Use a record constructor instead.

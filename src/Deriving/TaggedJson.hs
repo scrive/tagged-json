@@ -603,7 +603,23 @@ instance (GToSchema style a, GToSchema style b) => GToSchema style (a :*: b) whe
   genSchema proxy opts = do
     schemaA <- genSchema @style @a proxy opts
     schemaB <- genSchema @style @b proxy opts
-    pure $ schemaA <> schemaB
+    pure $ productSchema schemaA schemaB
+
+-- | openapi3's '<>' keeps only the right-hand 'oneOf', dropping the left-hand alternatives.
+productSchema :: Schema -> Schema -> Schema
+productSchema schemaA schemaB
+  | isJust (schemaA ^. #oneOf) && isJust (schemaB ^. #oneOf) =
+      error $
+        unlines
+          [ "tagged-json: two positional constructor arguments both have a oneOf schema."
+          , "  first:   " <> schemaTitle schemaA
+          , "  second:  " <> schemaTitle schemaB
+          , "Their properties are merged into one schema, which can hold only one oneOf."
+          , "Use a record constructor, so that each argument is a field of its own."
+          ]
+  | otherwise = schemaA <> schemaB
+ where
+  schemaTitle schema = maybe "(untitled schema)" show (schema ^. #title)
 
 instance GToSchema style U1 where
   genSchema _ _ = pure mempty
