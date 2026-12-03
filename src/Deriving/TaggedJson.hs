@@ -580,17 +580,23 @@ instance (style ~ GTagged1 key opts f, m ~ 'MetaCons n fixity s, Constructor m, 
     childSchema <- genSchema @style @a proxy opts
     pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
 
-instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b) => GToSchema (GTagged key opts) (a :+: b) where
+instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b, KnownSymbol key) => GToSchema (GTagged key opts) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
-    pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    pure $ taggedSumSchema @key schemaL schemaR
 
-instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b) => GToSchema (GTagged1 key opts f) (a :+: b) where
+instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b, KnownSymbol key) => GToSchema (GTagged1 key opts f) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
-    pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    pure $ taggedSumSchema @key schemaL schemaR
+
+taggedSumSchema :: forall key. (KnownSymbol key) => Schema -> Schema -> Schema
+taggedSumSchema schemaL schemaR =
+  mempty
+    & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    & #discriminator ?~ OpenApi.Discriminator (Key.toText $ mkTagKey @key) mempty
 
 instance (GToSchema style a, GToSchema style b) => GToSchema style (a :*: b) where
   genSchema proxy opts = do
