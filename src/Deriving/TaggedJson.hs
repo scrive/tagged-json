@@ -32,6 +32,7 @@ where
 import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
 import Data.Coerce
 import Data.Kind
@@ -42,6 +43,7 @@ import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Lazy qualified as TL
 import Data.Typeable
 import GHC.Generics
 import GHC.TypeLits
@@ -614,7 +616,7 @@ instance (ToSchema a) => GToSchema style (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)
 
 instance {-# OVERLAPPABLE #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
   genSchema _ opts = do
-    value <- OpenApi.declareSchemaRef (Proxy @a)
+    value <- declareSchemaRefChecked (Proxy @a)
     let schema = OpenApi.toSchema (Proxy @a)
         fields = [selectorKey | isNothing (schema ^. #default)]
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
@@ -623,7 +625,7 @@ instance {-# OVERLAPPABLE #-} (KnownSymbol selectorName, ToSchema a) => GToSchem
 
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
   genSchema _ opts = do
-    value <- OpenApi.declareSchemaRef (Proxy @a)
+    value <- declareSchemaRefChecked (Proxy @a)
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
@@ -633,7 +635,7 @@ instance (TypeError Generic1WithoutSelectorErrorMessage) => GToSchema style (S1 
 
 instance (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) Par1) where
   genSchema proxy opts = do
-    value <- OpenApi.declareSchemaRef proxy
+    value <- declareSchemaRefChecked proxy
     let schema = OpenApi.toSchema proxy
         fields = [selectorKey | isNothing (schema ^. #default)]
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
@@ -643,7 +645,7 @@ instance (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just sele
 -- 'Rec1 Maybe' is handled specifically for optional fields ('Maybe a').
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec1 Maybe)) where
   genSchema proxy opts = do
-    value <- OpenApi.declareSchemaRef proxy
+    value <- declareSchemaRefChecked proxy
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
@@ -669,6 +671,33 @@ instance (style ~ GUntagged1 opts f, Typeable (style a), HasTaggedOptions opts, 
   declareNamedSchema _ = genericLiftDeclareNamedSchema @style @f (taggedOptions @opts) (Proxy @a)
 
 -- * Internal functions, classes and instances
+
+{- | Like 'OpenApi.declareSchemaRef', but fails when the schema name is already
+declared with a different schema. 'OpenApi.declareSchemaRef' would silently
+keep the first schema and point every later reference to that name at it.
+-}
+declareSchemaRefChecked :: forall a. (ToSchema a) => Proxy a -> Declare (OpenApi.Definitions Schema) (OpenApi.Referenced Schema)
+declareSchemaRefChecked proxy = do
+  case undeclare (declareNamedSchema proxy) of
+    OpenApi.NamedSchema (Just name) schema -> do
+      declared <- looks (HMSI.lookup name)
+      case declared of
+        Just declaredSchema | declaredSchema /= schema -> error $ schemaNameClashMessage @a name declaredSchema schema
+        _otherwise -> pure ()
+    OpenApi.NamedSchema Nothing _ -> pure ()
+  OpenApi.declareSchemaRef proxy
+
+schemaNameClashMessage :: forall a. (Typeable a) => Text -> Schema -> Schema -> String
+schemaNameClashMessage name declaredSchema schema =
+  unlines
+    [ "tagged-json: schema name " <> show name <> " is already declared with a different schema."
+    , "  Haskell type: " <> show (typeRep (Proxy @a))
+    , "  declared:     " <> showSchema declaredSchema
+    , "  this type:    " <> showSchema schema
+    , "Set schemaName for one of the types to make the names unique."
+    ]
+ where
+  showSchema = TL.unpack . encodeToLazyText
 
 mkTagKey :: forall key. (KnownSymbol key) => Key
 mkTagKey = Key.fromString $ symbolVal (Proxy @key)

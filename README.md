@@ -55,4 +55,8 @@ cabal run tagged-json-example
 ## Notes
 
 - If a datatype has multiple constructors, `tagKey` must be set.
-- If two types with the same name co-exist in the same OpenApi schema, their definitions will conflict.
+- Schema names come from the datatype names, so two types with the same name (or two instantiations of
+  a parameterised type) get the same schema name. When a field of a derived type refers to a schema whose
+  name is already declared with a different schema, declaring the schema fails with an error. Set
+  `schemaName` to make the names unique. Clashes between schemas that tagged-json doesn't declare itself
+  are not detected.

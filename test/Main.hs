@@ -2,11 +2,15 @@
 
 module Main where
 
+import Control.Exception
 import Data.Aeson
 import Data.ByteString.Lazy (ByteString)
+import Data.ByteString.Lazy qualified as BL
 import Data.Char
 import Data.Int
-import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
+import Data.List (isPrefixOf)
+import Data.OpenApi (NamedSchema (..), OpenApiItems (..), OpenApiType (..), Schema (..), ToSchema (..), toSchema)
+import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare
 import Data.Proxy
 import Data.Text (Text)
@@ -26,6 +30,7 @@ allTests =
     [ toFromJsonTests
     , toSchemaTests
     , toNamedSchemaTests
+    , schemaNameClashTests
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
@@ -427,6 +432,87 @@ toNamedSchemaTests =
         testNamedSchema @ModifiedSchemaName "modifiedschemaname"
     , testCase "SetSchemaName" $
         testNamedSchema @SetSchemaName "NewSchemaName"
+    ]
+
+-- Testing schema name clashes
+
+newtype ClashA = ClashA {a :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" ClashA
+
+instance SchemaDetails ClashA where
+  schemaName = Just "clash"
+
+newtype ClashB = ClashB {b :: Bool}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" ClashB
+
+instance SchemaDetails ClashB where
+  schemaName = Just "clash"
+
+data WithClash = WithClash {first :: ClashA, second :: ClashB}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" WithClash
+
+instance SchemaDetails WithClash
+
+data SameTypeTwice = SameTypeTwice {one :: ClashA, two :: Maybe ClashA}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" SameTypeTwice
+
+instance SchemaDetails SameTypeTwice
+
+data Chain = End | Link ChainLink
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Tagged "" "tag" Chain
+
+instance SchemaDetails Chain
+
+data ChainLink = ChainLink {value :: Int, rest :: Chain}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap, ToSchema) via Untagged "" ChainLink
+
+instance SchemaDetails ChainLink
+
+newtype Outer = Outer {inner :: Inner}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" Outer
+
+instance SchemaDetails Outer
+
+newtype Inner = Inner [Outer]
+  deriving newtype (ToJSON)
+
+instance ToSchema Inner where
+  declareNamedSchema _ = do
+    outer <- OpenApi.declareSchemaRef (Proxy @Outer)
+    pure $ NamedSchema (Just "inner") $ mempty & #type ?~ OpenApiArray & #items ?~ OpenApiItemsObject outer
+
+declareDefinitions :: forall a. (ToSchema a) => IO (OpenApi.Definitions Schema)
+declareDefinitions = do
+  let definitions = fst $ runDeclare (OpenApi.declareSchemaRef (Proxy @a)) mempty
+  _ <- evaluate . BL.length $ encode definitions
+  pure definitions
+
+schemaNameClashTests :: TestTree
+schemaNameClashTests =
+  testGroup
+    "Schema name clashes"
+    [ testCase "Different schemas with the same name" $ do
+        result <- try @ErrorCall $ declareDefinitions @WithClash
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: schema name \"clash\" is already declared with a different schema." `isPrefixOf` message
+          Right _ -> assertFailure "expected a schema name clash"
+    , testCase "Same type used twice" $ do
+        definitions <- declareDefinitions @SameTypeTwice
+        length definitions @?= 2
+    , testCase "Recursive type" $ do
+        definitions <- declareDefinitions @Chain
+        length definitions @?= 1
+    , testCase "Mutually recursive types through a hand-written instance" $ do
+        definitions <- declareDefinitions @Outer
+        length definitions @?= 2
     ]
 
 -- Testing Custom instances
