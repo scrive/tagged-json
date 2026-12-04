@@ -2,11 +2,17 @@
 
 module Main where
 
+import Control.Exception
 import Data.Aeson
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy (ByteString)
+import Data.ByteString.Lazy qualified as BL
 import Data.Char
 import Data.Int
-import Data.OpenApi (NamedSchema (..), Schema (..), ToSchema (..), toSchema)
+import Data.List (isPrefixOf, sort)
+import Data.OpenApi (NamedSchema (..), OpenApiItems (..), OpenApiType (..), Schema (..), ToSchema (..), toSchema)
+import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare
 import Data.Proxy
 import Data.Text (Text)
@@ -26,6 +32,8 @@ allTests =
     [ toFromJsonTests
     , toSchemaTests
     , toNamedSchemaTests
+    , schemaNameClashTests
+    , positionalOneOfTests
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
@@ -282,7 +290,7 @@ testGeneric1 =
           "{\"description\":\"NamedParam\",\"properties\":{\"fixed\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"inner\",\"fixed\"],\"title\":\"named_param\",\"type\":\"object\"}"
     , testCase "SumParam schema" $
         testToSchema @(SumParam Int)
-          "{\"description\":\"SumParam\",\"oneOf\":[{\"properties\":{\"sum_param_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"tag\":{\"enum\":[\"sum_param_a\"],\"type\":\"string\"}},\"required\":[\"tag\",\"sum_param_inner\"],\"title\":\"sum_param_a\",\"type\":\"object\"},{\"properties\":{\"sum_param_inner\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"tag\":{\"enum\":[\"sum_param_b\"],\"type\":\"string\"}},\"required\":[\"tag\",\"sum_param_inner\"],\"title\":\"sum_param_b\",\"type\":\"object\"}],\"title\":\"sum_param\",\"type\":\"object\"}"
+          "{\"description\":\"SumParam\",\"discriminator\":{\"mapping\":{\"sum_param_a\":\"#/components/schemas/sum_param.sum_param_a\",\"sum_param_b\":\"#/components/schemas/sum_param.sum_param_b\"},\"propertyName\":\"tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_param.sum_param_a\"},{\"$ref\":\"#/components/schemas/sum_param.sum_param_b\"}],\"title\":\"sum_param\",\"type\":\"object\"}"
     , testCase "WithMaybeParam schema" $
         testToSchema @(WithMaybeParam Int)
           "{\"description\":\"WithMaybeParam\",\"properties\":{\"val\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"title\":\"with_maybe_param\",\"type\":\"object\"}"
@@ -357,7 +365,7 @@ toSchemaTests =
     , testCase "ObjectWithoutTag" $
         testToSchema @ObjectWithoutTag "{\"description\":\"ObjectWithoutTag\",\"example\":{\"number\":123,\"string\":\"asdf\"},\"properties\":{\"number\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"string\":{\"type\":\"string\"}},\"required\":[\"number\",\"string\"],\"title\":\"object_without_tag\",\"type\":\"object\"}"
     , testCase "Variant" $
-        testToSchema @Variant "{\"description\":\"Variant type\",\"example\":{\"variant\":\"a\"},\"oneOf\":[{\"properties\":{\"variant\":{\"enum\":[\"a\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"a\",\"type\":\"object\"},{\"properties\":{\"variant\":{\"enum\":[\"b\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"b\",\"type\":\"object\"}],\"title\":\"variant\",\"type\":\"object\"}"
+        testToSchema @Variant "{\"description\":\"Variant type\",\"discriminator\":{\"mapping\":{\"a\":\"#/components/schemas/variant.a\",\"b\":\"#/components/schemas/variant.b\"},\"propertyName\":\"variant\"},\"example\":{\"variant\":\"a\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/variant.a\"},{\"$ref\":\"#/components/schemas/variant.b\"}],\"title\":\"variant\",\"type\":\"object\"}"
     , testCase "Pair" $
         testToSchema @Pair "{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"x\",\"y\"],\"title\":\"pair\",\"type\":\"object\"}"
     , testCase "Triple" $
@@ -375,13 +383,15 @@ toSchemaTests =
     , testCase "ProductTypeWithTag" $
         testToSchema @ProductTypeWithTag "{\"description\":\"ProductTypeWithTag\",\"example\":{\"a\":1,\"b\":2,\"c\":3,\"tag\":\"product_type_with_tag\",\"x\":1,\"y\":2},\"properties\":{\"a\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"b\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"c\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"tag\":{\"enum\":[\"product_type_with_tag\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"tag\",\"x\",\"y\",\"a\",\"b\",\"c\"],\"title\":\"product_type_with_tag\",\"type\":\"object\"}"
     , testCase "SumType" $
-        testToSchema @SumType "{\"description\":\"Sum type\",\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"sum_tag\":{\"enum\":[\"pair\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"x\",\"y\"],\"title\":\"pair\",\"type\":\"object\"},{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"pair_maybe\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"pair_maybe\",\"type\":\"object\"},{\"oneOf\":[{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair1\"],\"type\":\"string\"},\"sum_tag\":{\"enum\":[\"nested\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"nested_tag\",\"x\",\"y\"],\"title\":\"pair1\",\"type\":\"object\"},{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair2\"],\"type\":\"string\"},\"sum_tag\":{\"enum\":[\"nested\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"nested_tag\",\"x\",\"y\"],\"title\":\"pair2\",\"type\":\"object\"}],\"title\":\"nested\",\"type\":\"object\"},{\"description\":\"Variant type\",\"example\":{\"variant\":\"a\"},\"oneOf\":[{\"properties\":{\"sum_tag\":{\"enum\":[\"variant\"],\"type\":\"string\"},\"variant\":{\"enum\":[\"a\"],\"type\":\"string\"}},\"required\":[\"sum_tag\",\"variant\"],\"title\":\"a\",\"type\":\"object\"},{\"properties\":{\"sum_tag\":{\"enum\":[\"variant\"],\"type\":\"string\"},\"variant\":{\"enum\":[\"b\"],\"type\":\"string\"}},\"required\":[\"sum_tag\",\"variant\"],\"title\":\"b\",\"type\":\"object\"}],\"title\":\"variant\",\"type\":\"object\"},{\"properties\":{\"sum_tag\":{\"enum\":[\"unit\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"unit\",\"type\":\"object\"}],\"title\":\"sum_type\",\"type\":\"object\"}"
+        testToSchema @SumType "{\"description\":\"Sum type\",\"discriminator\":{\"mapping\":{\"nested\":\"#/components/schemas/sum_type.nested\",\"pair\":\"#/components/schemas/sum_type.pair\",\"pair_maybe\":\"#/components/schemas/sum_type.pair_maybe\",\"unit\":\"#/components/schemas/sum_type.unit\",\"variant\":\"#/components/schemas/sum_type.variant\"},\"propertyName\":\"sum_tag\"},\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_type.pair\"},{\"$ref\":\"#/components/schemas/sum_type.pair_maybe\"},{\"$ref\":\"#/components/schemas/sum_type.nested\"},{\"$ref\":\"#/components/schemas/sum_type.variant\"},{\"$ref\":\"#/components/schemas/sum_type.unit\"}],\"title\":\"sum_type\",\"type\":\"object\"}"
+    , testCase "SumType definitions" $
+        testDefinitions @SumType "{\"sum_type\":{\"description\":\"Sum type\",\"discriminator\":{\"mapping\":{\"nested\":\"#/components/schemas/sum_type.nested\",\"pair\":\"#/components/schemas/sum_type.pair\",\"pair_maybe\":\"#/components/schemas/sum_type.pair_maybe\",\"unit\":\"#/components/schemas/sum_type.unit\",\"variant\":\"#/components/schemas/sum_type.variant\"},\"propertyName\":\"sum_tag\"},\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_type.pair\"},{\"$ref\":\"#/components/schemas/sum_type.pair_maybe\"},{\"$ref\":\"#/components/schemas/sum_type.nested\"},{\"$ref\":\"#/components/schemas/sum_type.variant\"},{\"$ref\":\"#/components/schemas/sum_type.unit\"}],\"title\":\"sum_type\",\"type\":\"object\"},\"nested_sum_type.pair1\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair1\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair1\",\"type\":\"object\"},\"nested_sum_type.pair2\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair2\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair2\",\"type\":\"object\"},\"variant.a\":{\"properties\":{\"variant\":{\"enum\":[\"a\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"a\",\"type\":\"object\"},\"variant.b\":{\"properties\":{\"variant\":{\"enum\":[\"b\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"b\",\"type\":\"object\"},\"sum_type.pair\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"sum_tag\":{\"enum\":[\"pair\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"x\",\"y\"],\"title\":\"pair\",\"type\":\"object\"},\"sum_type.pair_maybe\":{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"pair_maybe\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"pair_maybe\",\"type\":\"object\"},\"sum_type.nested\":{\"discriminator\":{\"mapping\":{\"pair1\":\"#/components/schemas/nested_sum_type.pair1\",\"pair2\":\"#/components/schemas/nested_sum_type.pair2\"},\"propertyName\":\"nested_tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/nested_sum_type.pair1\"},{\"$ref\":\"#/components/schemas/nested_sum_type.pair2\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"nested\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"nested\",\"type\":\"object\"},\"sum_type.variant\":{\"description\":\"Variant type\",\"discriminator\":{\"mapping\":{\"a\":\"#/components/schemas/variant.a\",\"b\":\"#/components/schemas/variant.b\"},\"propertyName\":\"variant\"},\"example\":{\"variant\":\"a\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/variant.a\"},{\"$ref\":\"#/components/schemas/variant.b\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"variant\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"variant\",\"type\":\"object\"},\"sum_type.unit\":{\"properties\":{\"sum_tag\":{\"enum\":[\"unit\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"unit\",\"type\":\"object\"}}"
     , testCase "NestedSumType" $
-        testToSchema @NestedSumType "{\"oneOf\":[{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair1\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair1\",\"type\":\"object\"},{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair2\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair2\",\"type\":\"object\"}],\"title\":\"nested_sum_type\",\"type\":\"object\"}"
+        testToSchema @NestedSumType "{\"discriminator\":{\"mapping\":{\"pair1\":\"#/components/schemas/nested_sum_type.pair1\",\"pair2\":\"#/components/schemas/nested_sum_type.pair2\"},\"propertyName\":\"nested_tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/nested_sum_type.pair1\"},{\"$ref\":\"#/components/schemas/nested_sum_type.pair2\"}],\"title\":\"nested_sum_type\",\"type\":\"object\"}"
     , testCase "SumOfProducts" $
-        testToSchema @SumOfProducts "{\"description\":\"SumOfProducts\",\"example\":{\"a\":1,\"b\":2,\"c\":3,\"sum_tag\":\"sum_product2\",\"x\":1,\"y\":2},\"oneOf\":[{\"description\":\"Triple type\",\"example\":{\"a\":1,\"b\":2,\"c\":3},\"properties\":{\"a\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"b\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"c\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"sum_product1\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"x\",\"y\",\"a\",\"b\",\"c\"],\"title\":\"sum_product1\",\"type\":\"object\"},{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"a\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"b\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"c\":{\"maximum\":255,\"minimum\":0,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"sum_product2\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"a\",\"b\",\"c\",\"x\",\"y\"],\"title\":\"sum_product2\",\"type\":\"object\"}],\"title\":\"sum_of_products\",\"type\":\"object\"}"
+        testToSchema @SumOfProducts "{\"description\":\"SumOfProducts\",\"discriminator\":{\"mapping\":{\"sum_product1\":\"#/components/schemas/sum_of_products.sum_product1\",\"sum_product2\":\"#/components/schemas/sum_of_products.sum_product2\"},\"propertyName\":\"sum_tag\"},\"example\":{\"a\":1,\"b\":2,\"c\":3,\"sum_tag\":\"sum_product2\",\"x\":1,\"y\":2},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_of_products.sum_product1\"},{\"$ref\":\"#/components/schemas/sum_of_products.sum_product2\"}],\"title\":\"sum_of_products\",\"type\":\"object\"}"
     , testCase "InlineSum" $
-        testToSchema @InlineSum "{\"description\":\"Inline Sum type\",\"example\":{\"tag\":\"inline1\",\"un_val\":10},\"oneOf\":[{\"properties\":{\"tag\":{\"enum\":[\"inline1\"],\"type\":\"string\"},\"un_val\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"tag\",\"un_val\"],\"title\":\"inline1\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"inline2\"],\"type\":\"string\"},\"un_val\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"required\":[\"tag\",\"un_val\"],\"title\":\"inline2\",\"type\":\"object\"}],\"title\":\"inline_sum\",\"type\":\"object\"}"
+        testToSchema @InlineSum "{\"description\":\"Inline Sum type\",\"discriminator\":{\"mapping\":{\"inline1\":\"#/components/schemas/inline_sum.inline1\",\"inline2\":\"#/components/schemas/inline_sum.inline2\"},\"propertyName\":\"tag\"},\"example\":{\"tag\":\"inline1\",\"un_val\":10},\"oneOf\":[{\"$ref\":\"#/components/schemas/inline_sum.inline1\"},{\"$ref\":\"#/components/schemas/inline_sum.inline2\"}],\"title\":\"inline_sum\",\"type\":\"object\"}"
     , testCase "MaybeType" $
         testToSchema @MaybeType "{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"}},\"title\":\"maybe_type\",\"type\":\"object\"}"
     ]
@@ -429,6 +439,179 @@ toNamedSchemaTests =
         testNamedSchema @SetSchemaName "NewSchemaName"
     ]
 
+-- Testing schema name clashes
+
+newtype ClashA = ClashA {a :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" ClashA
+
+instance SchemaDetails ClashA where
+  schemaName = Just "clash"
+
+newtype ClashB = ClashB {b :: Bool}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" ClashB
+
+instance SchemaDetails ClashB where
+  schemaName = Just "clash"
+
+data WithClash = WithClash {first :: ClashA, second :: ClashB}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" WithClash
+
+instance SchemaDetails WithClash
+
+data SameTypeTwice = SameTypeTwice {one :: ClashA, two :: Maybe ClashA}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" SameTypeTwice
+
+instance SchemaDetails SameTypeTwice
+
+data Chain = End | Link ChainLink
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Tagged "" "tag" Chain
+
+instance SchemaDetails Chain
+
+data ChainLink = ChainLink {value :: Int, rest :: Chain}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap, ToSchema) via Untagged "" ChainLink
+
+instance SchemaDetails ChainLink
+
+newtype VariantA = VariantA {a :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" VariantA
+
+instance SchemaDetails VariantA where
+  schemaName = Just "variant.a"
+
+data WithBranchClash = WithBranchClash {variantA :: VariantA, variant :: Variant}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" WithBranchClash
+
+instance SchemaDetails WithBranchClash
+
+data ChainAndLink = ChainAndLink {chain :: Chain, link :: ChainLink}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" ChainAndLink
+
+instance SchemaDetails ChainAndLink
+
+data BranchNameOption
+
+instance HasTaggedOptions BranchNameOption where
+  taggedOptions = defaultTaggedOptions {Tagged.constructorTagModifier = branchTagModifier}
+   where
+    branchTagModifier = \case
+      "APlus" -> "a+"
+      "ASpace" -> "a "
+      "Accented" -> "caf\233"
+      other -> other
+
+data DuplicateBranchNames = APlus | ASpace
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via GTagged "tag" BranchNameOption DuplicateBranchNames
+
+instance SchemaDetails DuplicateBranchNames
+
+data NonAsciiTag = Accented | Plain
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via GTagged "tag" BranchNameOption NonAsciiTag
+
+instance SchemaDetails NonAsciiTag
+
+newtype Outer = Outer {inner :: Inner}
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" Outer
+
+instance SchemaDetails Outer
+
+newtype Inner = Inner [Outer]
+  deriving newtype (ToJSON)
+
+instance ToSchema Inner where
+  declareNamedSchema _ = do
+    outer <- OpenApi.declareSchemaRef (Proxy @Outer)
+    pure $ NamedSchema (Just "inner") $ mempty & #type ?~ OpenApiArray & #items ?~ OpenApiItemsObject outer
+
+data TwoSums = TwoSums NestedSumType Variant
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" TwoSums
+
+instance SchemaDetails TwoSums
+
+data SumAndProduct = SumAndProduct NestedSumType Triple
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" SumAndProduct
+
+instance SchemaDetails SumAndProduct
+
+positionalOneOfTests :: TestTree
+positionalOneOfTests =
+  testGroup
+    "Positional arguments with a oneOf"
+    [ testCase "Two arguments with a oneOf" $ do
+        result <- try @ErrorCall $ declareDefinitions @TwoSums
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: two positional constructor arguments both have a oneOf schema." `isPrefixOf` message
+          Right _ -> assertFailure "expected a oneOf clash"
+    , testCase "One argument with a oneOf" $ do
+        definitions <- declareDefinitions @SumAndProduct
+        length definitions @?= 3
+    ]
+
+declareDefinitions :: forall a. (ToSchema a) => IO (OpenApi.Definitions Schema)
+declareDefinitions = do
+  let definitions = fst $ runDeclare (OpenApi.declareSchemaRef (Proxy @a)) mempty
+  _ <- evaluate . BL.length $ encode definitions
+  pure definitions
+
+definitionNames :: OpenApi.Definitions Schema -> [Text]
+definitionNames definitions = case toJSON definitions of
+  Object o -> sort $ Key.toText <$> KeyMap.keys o
+  _otherwise -> []
+
+schemaNameClashTests :: TestTree
+schemaNameClashTests =
+  testGroup
+    "Schema name clashes"
+    [ testCase "Different schemas with the same name" $ do
+        result <- try @ErrorCall $ declareDefinitions @WithClash
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: schema name \"clash\" is already declared with a different schema." `isPrefixOf` message
+          Right _ -> assertFailure "expected a schema name clash"
+    , testCase "Same type used twice" $ do
+        definitions <- declareDefinitions @SameTypeTwice
+        length definitions @?= 2
+    , testCase "Recursive type" $ do
+        definitions <- declareDefinitions @Chain
+        length definitions @?= 3
+    , testCase "Branch schema name taken by another type" $ do
+        result <- try @ErrorCall $ declareDefinitions @WithBranchClash
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: schema name \"variant.a\" is already declared with a different schema." `isPrefixOf` message
+          Right _ -> assertFailure "expected a schema name clash"
+    , testCase "Payload type named like a branch of its sum type" $ do
+        definitions <- declareDefinitions @ChainAndLink
+        definitionNames definitions @?= ["chain", "chain.end", "chain.link", "chain_and_link", "chain_link"]
+    , testCase "Tags that map to the same branch name" $ do
+        result <- try @ErrorCall $ declareDefinitions @DuplicateBranchNames
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: tags \"a+\", \"a \" of \"DuplicateBranchNames\" all map to the branch schema name \"DuplicateBranchNames.a_\"." `isPrefixOf` message
+          Right _ -> assertFailure "expected a branch name clash"
+    , testCase "Non-ASCII characters in branch names" $ do
+        definitions <- declareDefinitions @NonAsciiTag
+        definitionNames definitions @?= ["NonAsciiTag", "NonAsciiTag.Plain", "NonAsciiTag.caf_"]
+    , testCase "Mutually recursive types through a hand-written instance" $ do
+        definitions <- declareDefinitions @Outer
+        length definitions @?= 2
+    ]
+
 -- Testing Custom instances
 
 data CustomInstances
@@ -470,7 +653,7 @@ testCustomInstances =
   toSchemaTest =
     testCase "ToSchema" $
       encode (toSchema $ Proxy @CustomInstances)
-        @?= "{\"description\":\"Description for CustomInstances\",\"example\":{\"tag\":\"custom\",\"v1\":10,\"v2\":true},\"oneOf\":[{\"description\":\"CustomData description\",\"properties\":{\"tag\":{\"enum\":[\"custom\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"custom\",\"type\":\"object\"},{\"properties\":{\"tag\":{\"enum\":[\"empty\"],\"type\":\"string\"}},\"required\":[\"tag\"],\"title\":\"empty\",\"type\":\"object\"}],\"title\":\"custom_instances\",\"type\":\"object\"}"
+        @?= "{\"description\":\"Description for CustomInstances\",\"discriminator\":{\"mapping\":{\"custom\":\"#/components/schemas/custom_instances.custom\",\"empty\":\"#/components/schemas/custom_instances.empty\"},\"propertyName\":\"tag\"},\"example\":{\"tag\":\"custom\",\"v1\":10,\"v2\":true},\"oneOf\":[{\"$ref\":\"#/components/schemas/custom_instances.custom\"},{\"$ref\":\"#/components/schemas/custom_instances.empty\"}],\"title\":\"custom_instances\",\"type\":\"object\"}"
 
   toFromJsonTest :: TestTree
   toFromJsonTest =
@@ -480,6 +663,11 @@ testCustomInstances =
 testToSchema :: forall a. (ToSchema a) => ByteString -> Assertion
 testToSchema s = do
   encode (toSchema $ Proxy @a) @?= s
+
+testDefinitions :: forall a. (ToSchema a) => ByteString -> Assertion
+testDefinitions s = do
+  definitions <- declareDefinitions @a
+  encode definitions @?= s
 
 testNamedSchema :: forall a. (ToSchema a) => Text -> Assertion
 testNamedSchema s = do

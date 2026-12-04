@@ -1,7 +1,7 @@
 # tagged-json
 
 `tagged-json` helps you derive `aeson` and `openapi3` instances with a flat,
-explicitly-tagged JSON representation.
+explicitly tagged JSON representation.
 
 It is built around `DerivingVia` and one exported module: `Deriving.TaggedJson`.
 
@@ -55,4 +55,7 @@ cabal run tagged-json-example
 ## Notes
 
 - If a datatype has multiple constructors, `tagKey` must be set.
-- If two types with the same name co-exist in the same OpenApi schema, their definitions will conflict.
+- The OpenAPI schema of a sum type is a `oneOf` with a `discriminator` on the tag field. Each
+  constructor's schema is declared separately, named `<type schema name>_<tag value>`.
+- Be aware that the auto-generated OpenAPI schema names may cause conflicts. Use `schemaName` to
+  disambiguate if necessary.

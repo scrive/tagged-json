@@ -32,16 +32,19 @@ where
 import Control.Applicative
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Coerce
 import Data.Kind
-import Data.List (intercalate)
+import Data.List (intercalate, nub)
 import Data.Maybe
 import Data.OpenApi (OpenApiType (..), Schema (..), ToSchema (..))
 import Data.OpenApi qualified as OpenApi
 import Data.OpenApi.Declare
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Lazy qualified as TL
 import Data.Typeable
 import GHC.Generics
 import GHC.TypeLits
@@ -461,33 +464,42 @@ class SchemaDetails a where
   schemaTagDescription :: Text -> Maybe Text
   schemaTagDescription = const Nothing
 
-{- | Push every schema node's own object @properties@ (and @required@) down into
-the leaves of its @oneOf@, so that each leaf carries the full field set:
-ancestors first, then its own fields.
-
-This is to ensure no node has both @properties@ and a @oneOf@ at the same time.
-While both schemas are semantically equivalent, distributing the @properties@
-over the @oneOf@s makes the generated schema render faithfully in renderers
-such as Redoc: the order of object fields in the rendered page matches the
-order of declaration in the Haskell record.
--}
-distributePropertiesOverOneOf :: Schema -> Schema
-distributePropertiesOverOneOf = go mempty []
+declareBranchSchemas :: Text -> Schema -> Declare (OpenApi.Definitions Schema) Schema
+declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #oneOf) of
+  (Just discriminator, Just branches) -> do
+    checkDuplicateBranchNames [tag | OpenApi.Inline branch <- branches, Just tag <- [branchTag discriminator branch]]
+    declaredBranches <- traverse (declareBranch discriminator) branches
+    let branchMapping = HMSI.fromList [(tag, "#/components/schemas/" <> branchName) | (Just (tag, branchName), _) <- declaredBranches]
+    pure $
+      schema
+        & #oneOf ?~ fmap snd declaredBranches
+        & #discriminator ?~ (discriminator & #mapping %~ (<> branchMapping))
+  _otherwise -> pure schema
  where
-  go :: HMSI.InsOrdHashMap Text (OpenApi.Referenced Schema) -> [Text] -> Schema -> Schema
-  go accProps accReq s = case s ^. #oneOf of
-    Nothing ->
-      s
-        & #properties %~ (accProps <>)
-        & #required %~ (accReq <>)
-    Just branches ->
-      s
-        & #properties .~ mempty
-        & #required .~ []
-        & #oneOf
-          ?~ fmap
-            (fmap $ go (accProps <> s ^. #properties) (accReq <> s ^. #required))
-            branches
+  declareBranch discriminator = \case
+    OpenApi.Inline branch | Just tag <- branchTag discriminator branch -> do
+      let branchName = branchSchemaName tag
+      branchSchema <- declareBranchSchemas branchName branch
+      declareSchemaChecked ("the " <> show tag <> " branch of " <> show name) branchName branchSchema
+      pure (Just (tag, branchName), OpenApi.Ref (OpenApi.Reference branchName))
+    branch -> pure (Nothing, branch)
+  branchSchemaName tag = name <> "." <> T.map schemaNameChar tag
+  schemaNameChar c = if isAscii c && isAlphaNum c || c `elem` ("._-" :: String) then c else '_'
+  checkDuplicateBranchNames tags =
+    case [(n, ts) | n <- nub (branchSchemaName <$> tags), let ts = filter ((== n) . branchSchemaName) tags, length ts > 1] of
+      [] -> pure ()
+      (branchName, clashingTags) : _ ->
+        error . unlines $
+          [ "tagged-json: tags " <> intercalate ", " (show <$> clashingTags) <> " of " <> show name <> " all map to the branch schema name " <> show branchName <> "."
+          , "Schema names can only contain ASCII letters, digits and \"._-\"; other characters become \"_\"."
+          , "Change constructorTagModifier or the constructor names to make the tags distinct after this replacement."
+          ]
+
+branchTag :: OpenApi.Discriminator -> Schema -> Maybe Text
+branchTag discriminator branch =
+  case HMSI.lookup (discriminator ^. #propertyName) (branch ^. #properties) of
+    Just (OpenApi.Inline tagSchema) | Just [String tag] <- tagSchema ^. #enum -> Just tag
+    _otherwise -> branch ^. #title
 
 {- | Automatic deriving of `ToSchema` via `GTagged`.
 
@@ -497,7 +509,7 @@ genericDeclareNamedSchema :: forall style a. (GToSchema style (Rep a), GetDataNa
 genericDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep a)) (schemaName @a)
   schema <- genSchema @style @(Rep a) (Proxy @GTaggedParam) $ opts & #tagDescription .~ schemaTagDescription @a
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @a . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @a $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -580,23 +592,44 @@ instance (style ~ GTagged1 key opts f, m ~ 'MetaCons n fixity s, Constructor m, 
     childSchema <- genSchema @style @a proxy opts
     pure $ mempty & #oneOf ?~ [OpenApi.Inline $ constructorSchema @m opts (mkTagKey @key) childSchema]
 
-instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b) => GToSchema (GTagged key opts) (a :+: b) where
+instance (style ~ GTagged key opts, GToSchema style a, GToSchema style b, KnownSymbol key) => GToSchema (GTagged key opts) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
-    pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    pure $ taggedSumSchema @key schemaL schemaR
 
-instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b) => GToSchema (GTagged1 key opts f) (a :+: b) where
+instance (style ~ GTagged1 key opts f, GToSchema style a, GToSchema style b, KnownSymbol key) => GToSchema (GTagged1 key opts f) (a :+: b) where
   genSchema proxy opts = do
     schemaL <- genSchema @style @a proxy opts
     schemaR <- genSchema @style @b proxy opts
-    pure $ mempty & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    pure $ taggedSumSchema @key schemaL schemaR
+
+taggedSumSchema :: forall key. (KnownSymbol key) => Schema -> Schema -> Schema
+taggedSumSchema schemaL schemaR =
+  mempty
+    & #oneOf ?~ fromMaybe [] (schemaL ^. #oneOf <> schemaR ^. #oneOf)
+    & #discriminator ?~ OpenApi.Discriminator (Key.toText $ mkTagKey @key) mempty
 
 instance (GToSchema style a, GToSchema style b) => GToSchema style (a :*: b) where
   genSchema proxy opts = do
     schemaA <- genSchema @style @a proxy opts
     schemaB <- genSchema @style @b proxy opts
-    pure $ schemaA <> schemaB
+    pure $ productSchema schemaA schemaB
+
+-- | openapi3's '<>' keeps only the right-hand 'oneOf', dropping the left-hand alternatives.
+productSchema :: Schema -> Schema -> Schema
+productSchema schemaA schemaB
+  | isJust (schemaA ^. #oneOf) && isJust (schemaB ^. #oneOf) =
+      error $
+        unlines
+          [ "tagged-json: two positional constructor arguments both have a oneOf schema."
+          , "  first:   " <> schemaTitle schemaA
+          , "  second:  " <> schemaTitle schemaB
+          , "Their properties are merged into one schema, which can hold only one oneOf."
+          ]
+  | otherwise = schemaA <> schemaB
+ where
+  schemaTitle schema = maybe "(untitled schema)" show (schema ^. #title)
 
 instance GToSchema style U1 where
   genSchema _ _ = pure mempty
@@ -608,7 +641,7 @@ instance (ToSchema a) => GToSchema style (S1 ('MetaSel 'Nothing u s' d) (Rec0 a)
 
 instance {-# OVERLAPPABLE #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 a)) where
   genSchema _ opts = do
-    value <- OpenApi.declareSchemaRef (Proxy @a)
+    value <- declareSchemaRefChecked (Proxy @a)
     let schema = OpenApi.toSchema (Proxy @a)
         fields = [selectorKey | isNothing (schema ^. #default)]
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
@@ -617,7 +650,7 @@ instance {-# OVERLAPPABLE #-} (KnownSymbol selectorName, ToSchema a) => GToSchem
 
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName, ToSchema a) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec0 (Maybe a))) where
   genSchema _ opts = do
-    value <- OpenApi.declareSchemaRef (Proxy @a)
+    value <- declareSchemaRefChecked (Proxy @a)
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
@@ -627,7 +660,7 @@ instance (TypeError Generic1WithoutSelectorErrorMessage) => GToSchema style (S1 
 
 instance (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) Par1) where
   genSchema proxy opts = do
-    value <- OpenApi.declareSchemaRef proxy
+    value <- declareSchemaRefChecked proxy
     let schema = OpenApi.toSchema proxy
         fields = [selectorKey | isNothing (schema ^. #default)]
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value & #required .~ fields
@@ -637,7 +670,7 @@ instance (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just sele
 -- 'Rec1 Maybe' is handled specifically for optional fields ('Maybe a').
 instance {-# OVERLAPPING #-} (KnownSymbol selectorName) => GToSchema style (S1 ('MetaSel ('Just selectorName) u s' d) (Rec1 Maybe)) where
   genSchema proxy opts = do
-    value <- OpenApi.declareSchemaRef proxy
+    value <- declareSchemaRefChecked proxy
     pure $ mempty & #properties .~ HMSI.singleton selectorKey value
    where
     selectorKey = Key.toText $ fieldKey @selectorName opts
@@ -648,7 +681,7 @@ genericLiftDeclareNamedSchema :: forall gstyle1 f a b. (b ~ f a, GToSchema gstyl
 genericLiftDeclareNamedSchema opts _ = do
   let name = fromMaybe (T.pack . opts.datatypeNameModifier $ getDataName @(Rep1 f)) (schemaName @b)
   schema <- genSchema @gstyle1 @(Rep1 f) (Proxy @a) $ opts & #tagDescription .~ schemaTagDescription @b
-  pure . OpenApi.NamedSchema (Just name) . schemaCustomize @b . distributePropertiesOverOneOf $
+  fmap (OpenApi.NamedSchema (Just name)) . declareBranchSchemas name . schemaCustomize @b $
     schema
       & #type ?~ OpenApiObject
       & #title ?~ name
@@ -663,6 +696,42 @@ instance (style ~ GUntagged1 opts f, Typeable (style a), HasTaggedOptions opts, 
   declareNamedSchema _ = genericLiftDeclareNamedSchema @style @f (taggedOptions @opts) (Proxy @a)
 
 -- * Internal functions, classes and instances
+
+{- | Like 'OpenApi.declareSchemaRef', but fails when the schema name is already
+declared with a different schema. 'OpenApi.declareSchemaRef' would silently
+keep the first schema and point every later reference to that name at it.
+-}
+declareSchemaRefChecked :: forall a. (ToSchema a) => Proxy a -> Declare (OpenApi.Definitions Schema) (OpenApi.Referenced Schema)
+declareSchemaRefChecked proxy = do
+  case undeclare (declareNamedSchema proxy) of
+    OpenApi.NamedSchema (Just name) schema -> do
+      declared <- looks (HMSI.lookup name)
+      case declared of
+        Just declaredSchema | declaredSchema /= schema -> error $ schemaNameClashMessage ("the Haskell type " <> show (typeRep proxy)) name declaredSchema schema
+        _otherwise -> pure ()
+    OpenApi.NamedSchema Nothing _ -> pure ()
+  OpenApi.declareSchemaRef proxy
+
+declareSchemaChecked :: String -> Text -> Schema -> Declare (OpenApi.Definitions Schema) ()
+declareSchemaChecked source name schema = do
+  declared <- looks (HMSI.lookup name)
+  case declared of
+    Nothing -> declare $ HMSI.singleton name schema
+    Just declaredSchema
+      | declaredSchema /= schema -> error $ schemaNameClashMessage source name declaredSchema schema
+      | otherwise -> pure ()
+
+schemaNameClashMessage :: String -> Text -> Schema -> Schema -> String
+schemaNameClashMessage source name declaredSchema schema =
+  unlines
+    [ "tagged-json: schema name " <> show name <> " is already declared with a different schema."
+    , "  declaring:    " <> source
+    , "  declared:     " <> showSchema declaredSchema
+    , "  this schema:  " <> showSchema schema
+    , "Set schemaName for one of the types to make the names unique."
+    ]
+ where
+  showSchema = TL.unpack . encodeToLazyText
 
 mkTagKey :: forall key. (KnownSymbol key) => Key
 mkTagKey = Key.fromString $ symbolVal (Proxy @key)
