@@ -615,7 +615,6 @@ productSchema schemaA schemaB
           , "  first:   " <> schemaTitle schemaA
           , "  second:  " <> schemaTitle schemaB
           , "Their properties are merged into one schema, which can hold only one oneOf."
-          , "Use a record constructor, so that each argument is a field of its own."
           ]
   | otherwise = schemaA <> schemaB
  where
