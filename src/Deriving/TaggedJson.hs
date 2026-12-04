@@ -34,10 +34,10 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types hiding (genericLiftParseJSON, genericLiftToEncoding, genericLiftToJSON, genericParseJSON, genericToEncoding, genericToJSON)
-import Data.Char (isAlphaNum)
+import Data.Char (isAlphaNum, isAscii)
 import Data.Coerce
 import Data.Kind
-import Data.List (intercalate)
+import Data.List (intercalate, nub)
 import Data.Maybe
 import Data.OpenApi (OpenApiType (..), Schema (..), ToSchema (..))
 import Data.OpenApi qualified as OpenApi
@@ -467,6 +467,7 @@ class SchemaDetails a where
 declareBranchSchemas :: Text -> Schema -> Declare (OpenApi.Definitions Schema) Schema
 declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #oneOf) of
   (Just discriminator, Just branches) -> do
+    checkDuplicateBranchNames [tag | OpenApi.Inline branch <- branches, Just tag <- [branchTag discriminator branch]]
     declaredBranches <- traverse (declareBranch discriminator) branches
     let branchMapping = HMSI.fromList [(tag, "#/components/schemas/" <> branchName) | (Just (tag, branchName), _) <- declaredBranches]
     pure $
@@ -477,12 +478,22 @@ declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #on
  where
   declareBranch discriminator = \case
     OpenApi.Inline branch | Just tag <- branchTag discriminator branch -> do
-      let branchName = name <> "_" <> T.map schemaNameChar tag
+      let branchName = branchSchemaName tag
       branchSchema <- declareBranchSchemas branchName branch
       declareSchemaChecked ("the " <> show tag <> " branch of " <> show name) branchName branchSchema
       pure (Just (tag, branchName), OpenApi.Ref (OpenApi.Reference branchName))
     branch -> pure (Nothing, branch)
-  schemaNameChar c = if isAlphaNum c || c `elem` ("._-" :: String) then c else '_'
+  branchSchemaName tag = name <> "." <> T.map schemaNameChar tag
+  schemaNameChar c = if isAscii c && isAlphaNum c || c `elem` ("._-" :: String) then c else '_'
+  checkDuplicateBranchNames tags =
+    case [(n, ts) | n <- nub (branchSchemaName <$> tags), let ts = filter ((== n) . branchSchemaName) tags, length ts > 1] of
+      [] -> pure ()
+      (branchName, clashingTags) : _ ->
+        error . unlines $
+          [ "tagged-json: tags " <> intercalate ", " (show <$> clashingTags) <> " of " <> show name <> " all map to the branch schema name " <> show branchName <> "."
+          , "Schema names can only contain ASCII letters, digits and \"._-\"; other characters become \"_\"."
+          , "Change constructorTagModifier or the constructor names to make the tags distinct after this replacement."
+          ]
 
 branchTag :: OpenApi.Discriminator -> Schema -> Maybe Text
 branchTag discriminator branch =
