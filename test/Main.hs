@@ -521,6 +521,20 @@ data NonAsciiTag = Accented | Plain
 
 instance SchemaDetails NonAsciiTag
 
+data UntaggedBranch = Untagged1 | Untagged2
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Tagged "" "tag" UntaggedBranch
+
+instance SchemaDetails UntaggedBranch where
+  schemaCustomize = over (#oneOf % _Just) $ \case
+    OpenApi.Inline branch : branches -> OpenApi.Inline (removeTag branch) : branches
+    branches -> branches
+   where
+    removeTag branch =
+      branch
+        & #title .~ Nothing
+        & #properties %~ fmap (const (OpenApi.Ref (OpenApi.Reference "tag")))
+
 newtype Outer = Outer {inner :: Inner}
   deriving stock (Generic)
   deriving (ToJSON, ToSchema) via Untagged "" Outer
@@ -607,6 +621,12 @@ schemaNameClashTests =
     , testCase "Non-ASCII characters in branch names" $ do
         definitions <- declareDefinitions @NonAsciiTag
         definitionNames definitions @?= ["NonAsciiTag", "NonAsciiTag.Plain", "NonAsciiTag.caf_"]
+    , testCase "Branch without a tag" $ do
+        result <- try @ErrorCall $ declareDefinitions @UntaggedBranch
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: a oneOf branch of \"untagged_branch\" has no tag" `isPrefixOf` message
+          Right _ -> assertFailure "expected an error for a branch without a tag"
     , testCase "Mutually recursive types through a hand-written instance" $ do
         definitions <- declareDefinitions @Outer
         length definitions @?= 2
