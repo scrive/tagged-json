@@ -14,7 +14,12 @@
   the selected branch.
 * OpenAPI specs can't be generated for constructors with two anonymous sum types, for example
   `data T = MkT SumA SumB`. Previously the first argument's `oneOf` was silently left out of the
-  schema.
+  schema. The same applies to two positional arguments that both have `items`, or different
+  `additionalProperties`.
+* Positional arguments' `allOf`, `anyOf` and `not` are all kept: previously only the last
+  argument's were. Their examples are merged when all of them have an object example, and dropped
+  otherwise.
+* A constructor schema's example includes the tag, so it matches the schema.
 
 ## 0.1.0.0 -- 2026-03-30
 

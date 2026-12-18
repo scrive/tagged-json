@@ -34,6 +34,7 @@ allTests =
     , toNamedSchemaTests
     , schemaNameClashTests
     , positionalOneOfTests
+    , positionalMergeTests
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
@@ -385,7 +386,7 @@ toSchemaTests =
     , testCase "SumType" $
         testToSchema @SumType "{\"description\":\"Sum type\",\"discriminator\":{\"mapping\":{\"nested\":\"#/components/schemas/sum_type.nested\",\"pair\":\"#/components/schemas/sum_type.pair\",\"pair_maybe\":\"#/components/schemas/sum_type.pair_maybe\",\"unit\":\"#/components/schemas/sum_type.unit\",\"variant\":\"#/components/schemas/sum_type.variant\"},\"propertyName\":\"sum_tag\"},\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_type.pair\"},{\"$ref\":\"#/components/schemas/sum_type.pair_maybe\"},{\"$ref\":\"#/components/schemas/sum_type.nested\"},{\"$ref\":\"#/components/schemas/sum_type.variant\"},{\"$ref\":\"#/components/schemas/sum_type.unit\"}],\"title\":\"sum_type\",\"type\":\"object\"}"
     , testCase "SumType definitions" $
-        testDefinitions @SumType "{\"sum_type\":{\"description\":\"Sum type\",\"discriminator\":{\"mapping\":{\"nested\":\"#/components/schemas/sum_type.nested\",\"pair\":\"#/components/schemas/sum_type.pair\",\"pair_maybe\":\"#/components/schemas/sum_type.pair_maybe\",\"unit\":\"#/components/schemas/sum_type.unit\",\"variant\":\"#/components/schemas/sum_type.variant\"},\"propertyName\":\"sum_tag\"},\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_type.pair\"},{\"$ref\":\"#/components/schemas/sum_type.pair_maybe\"},{\"$ref\":\"#/components/schemas/sum_type.nested\"},{\"$ref\":\"#/components/schemas/sum_type.variant\"},{\"$ref\":\"#/components/schemas/sum_type.unit\"}],\"title\":\"sum_type\",\"type\":\"object\"},\"nested_sum_type.pair1\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair1\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair1\",\"type\":\"object\"},\"nested_sum_type.pair2\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair2\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair2\",\"type\":\"object\"},\"variant.a\":{\"properties\":{\"variant\":{\"enum\":[\"a\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"a\",\"type\":\"object\"},\"variant.b\":{\"properties\":{\"variant\":{\"enum\":[\"b\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"b\",\"type\":\"object\"},\"sum_type.pair\":{\"description\":\"Pair type\",\"example\":{\"x\":6,\"y\":9},\"properties\":{\"sum_tag\":{\"enum\":[\"pair\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"x\",\"y\"],\"title\":\"pair\",\"type\":\"object\"},\"sum_type.pair_maybe\":{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"pair_maybe\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"pair_maybe\",\"type\":\"object\"},\"sum_type.nested\":{\"discriminator\":{\"mapping\":{\"pair1\":\"#/components/schemas/nested_sum_type.pair1\",\"pair2\":\"#/components/schemas/nested_sum_type.pair2\"},\"propertyName\":\"nested_tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/nested_sum_type.pair1\"},{\"$ref\":\"#/components/schemas/nested_sum_type.pair2\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"nested\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"nested\",\"type\":\"object\"},\"sum_type.variant\":{\"description\":\"Variant type\",\"discriminator\":{\"mapping\":{\"a\":\"#/components/schemas/variant.a\",\"b\":\"#/components/schemas/variant.b\"},\"propertyName\":\"variant\"},\"example\":{\"variant\":\"a\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/variant.a\"},{\"$ref\":\"#/components/schemas/variant.b\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"variant\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"variant\",\"type\":\"object\"},\"sum_type.unit\":{\"properties\":{\"sum_tag\":{\"enum\":[\"unit\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"unit\",\"type\":\"object\"}}"
+        testDefinitions @SumType "{\"sum_type\":{\"description\":\"Sum type\",\"discriminator\":{\"mapping\":{\"nested\":\"#/components/schemas/sum_type.nested\",\"pair\":\"#/components/schemas/sum_type.pair\",\"pair_maybe\":\"#/components/schemas/sum_type.pair_maybe\",\"unit\":\"#/components/schemas/sum_type.unit\",\"variant\":\"#/components/schemas/sum_type.variant\"},\"propertyName\":\"sum_tag\"},\"example\":{\"sum_tag\":\"unit\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/sum_type.pair\"},{\"$ref\":\"#/components/schemas/sum_type.pair_maybe\"},{\"$ref\":\"#/components/schemas/sum_type.nested\"},{\"$ref\":\"#/components/schemas/sum_type.variant\"},{\"$ref\":\"#/components/schemas/sum_type.unit\"}],\"title\":\"sum_type\",\"type\":\"object\"},\"nested_sum_type.pair1\":{\"description\":\"Pair type\",\"example\":{\"nested_tag\":\"pair1\",\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair1\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair1\",\"type\":\"object\"},\"nested_sum_type.pair2\":{\"description\":\"Pair type\",\"example\":{\"nested_tag\":\"pair2\",\"x\":6,\"y\":9},\"properties\":{\"nested_tag\":{\"enum\":[\"pair2\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"nested_tag\",\"x\",\"y\"],\"title\":\"pair2\",\"type\":\"object\"},\"variant.a\":{\"properties\":{\"variant\":{\"enum\":[\"a\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"a\",\"type\":\"object\"},\"variant.b\":{\"properties\":{\"variant\":{\"enum\":[\"b\"],\"type\":\"string\"}},\"required\":[\"variant\"],\"title\":\"b\",\"type\":\"object\"},\"sum_type.pair\":{\"description\":\"Pair type\",\"example\":{\"sum_tag\":\"pair\",\"x\":6,\"y\":9},\"properties\":{\"sum_tag\":{\"enum\":[\"pair\"],\"type\":\"string\"},\"x\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"},\"y\":{\"maximum\":127,\"minimum\":-128,\"type\":\"integer\"}},\"required\":[\"sum_tag\",\"x\",\"y\"],\"title\":\"pair\",\"type\":\"object\"},\"sum_type.pair_maybe\":{\"description\":\"Maybe type\",\"example\":{\"high\":null,\"low\":0,\"sum_tag\":\"pair_maybe\"},\"properties\":{\"high\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"low\":{\"maximum\":9223372036854775807,\"minimum\":-9223372036854775808,\"type\":\"integer\"},\"sum_tag\":{\"enum\":[\"pair_maybe\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"pair_maybe\",\"type\":\"object\"},\"sum_type.nested\":{\"discriminator\":{\"mapping\":{\"pair1\":\"#/components/schemas/nested_sum_type.pair1\",\"pair2\":\"#/components/schemas/nested_sum_type.pair2\"},\"propertyName\":\"nested_tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/nested_sum_type.pair1\"},{\"$ref\":\"#/components/schemas/nested_sum_type.pair2\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"nested\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"nested\",\"type\":\"object\"},\"sum_type.variant\":{\"description\":\"Variant type\",\"discriminator\":{\"mapping\":{\"a\":\"#/components/schemas/variant.a\",\"b\":\"#/components/schemas/variant.b\"},\"propertyName\":\"variant\"},\"example\":{\"sum_tag\":\"variant\",\"variant\":\"a\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/variant.a\"},{\"$ref\":\"#/components/schemas/variant.b\"}],\"properties\":{\"sum_tag\":{\"enum\":[\"variant\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"variant\",\"type\":\"object\"},\"sum_type.unit\":{\"properties\":{\"sum_tag\":{\"enum\":[\"unit\"],\"type\":\"string\"}},\"required\":[\"sum_tag\"],\"title\":\"unit\",\"type\":\"object\"}}"
     , testCase "NestedSumType" $
         testToSchema @NestedSumType "{\"discriminator\":{\"mapping\":{\"pair1\":\"#/components/schemas/nested_sum_type.pair1\",\"pair2\":\"#/components/schemas/nested_sum_type.pair2\"},\"propertyName\":\"nested_tag\"},\"oneOf\":[{\"$ref\":\"#/components/schemas/nested_sum_type.pair1\"},{\"$ref\":\"#/components/schemas/nested_sum_type.pair2\"}],\"title\":\"nested_sum_type\",\"type\":\"object\"}"
     , testCase "SumOfProducts" $
@@ -561,6 +562,112 @@ data SumAndProduct = SumAndProduct NestedSumType Triple
 
 instance SchemaDetails SumAndProduct
 
+-- Positional arguments with hand-written schemas, to test how productSchema merges them
+
+objectWith :: Key.Key -> Schema
+objectWith key =
+  case fromJSON $ object ["type" .= ("object" :: Text), "properties" .= object [key .= object ["type" .= ("integer" :: Text)]], "required" .= [key]] of
+    Success schema -> schema
+    Error message -> error message
+
+constraint :: Text -> OpenApi.Referenced Schema
+constraint description = OpenApi.Inline $ mempty & #description ?~ description
+
+newtype MergeA = MergeA {a :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap) via Untagged "" MergeA
+
+instance ToSchema MergeA where
+  declareNamedSchema _ =
+    pure . NamedSchema Nothing $
+      objectWith "a"
+        & #allOf ?~ [constraint "allOf a"]
+        & #anyOf ?~ [constraint "anyOf a"]
+        & #not ?~ constraint "not a"
+        & #example ?~ object ["a" .= (1 :: Int)]
+
+newtype MergeB = MergeB {b :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap) via Untagged "" MergeB
+
+instance ToSchema MergeB where
+  declareNamedSchema _ =
+    pure . NamedSchema Nothing $
+      objectWith "b"
+        & #allOf ?~ [constraint "allOf b"]
+        & #anyOf ?~ [constraint "anyOf b"]
+        & #not ?~ constraint "not b"
+        & #example ?~ object ["b" .= (2 :: Int)]
+
+data Merged = Merged MergeA MergeB | NotMerged
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Tagged "" "tag" Merged
+
+instance SchemaDetails Merged
+
+-- | An example from only one of the arguments is dropped.
+data HalfExample = HalfExample MergeA WithAdditional | NoExample
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Tagged "" "tag" HalfExample
+
+instance SchemaDetails HalfExample
+
+newtype WithAdditional = WithAdditional {c :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap) via Untagged "" WithAdditional
+
+instance ToSchema WithAdditional where
+  declareNamedSchema _ = pure . NamedSchema Nothing $ objectWith "c" & #additionalProperties ?~ OpenApi.AdditionalPropertiesAllowed False
+
+newtype WithOtherAdditional = WithOtherAdditional {d :: Int}
+  deriving stock (Generic)
+  deriving (ToJSON, ToKeyMap) via Untagged "" WithOtherAdditional
+
+instance ToSchema WithOtherAdditional where
+  declareNamedSchema _ = pure . NamedSchema Nothing $ objectWith "d" & #additionalProperties ?~ OpenApi.AdditionalPropertiesAllowed True
+
+data AdditionalClash = AdditionalClash WithAdditional WithOtherAdditional
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" AdditionalClash
+
+instance SchemaDetails AdditionalClash
+
+data SameAdditional = SameAdditional WithAdditional WithAdditional
+  deriving stock (Generic)
+  deriving (ToJSON, ToSchema) via Untagged "" SameAdditional
+
+instance SchemaDetails SameAdditional
+
+positionalMergeTests :: TestTree
+positionalMergeTests =
+  testGroup
+    "Merging positional arguments"
+    [ testCase "allOf, anyOf, not and examples" $ do
+        schema <- definition "merged.merged" <$> declareDefinitions @Merged
+        schema ^. #allOf
+          @?= Just
+            [ constraint "allOf a"
+            , OpenApi.Inline $ mempty & #anyOf ?~ [constraint "anyOf a"]
+            , OpenApi.Inline $ mempty & #not ?~ constraint "not a"
+            , constraint "allOf b"
+            ]
+        schema ^. #anyOf @?= Just [constraint "anyOf b"]
+        schema ^. #not @?= Just (constraint "not b")
+        schema ^. #example @?= Just (object ["a" .= (1 :: Int), "b" .= (2 :: Int), "tag" .= ("merged" :: Text)])
+        sort (schema ^. #required) @?= ["a", "b", "tag"]
+    , testCase "An example from only one argument" $ do
+        schema <- definition "half_example.half_example" <$> declareDefinitions @HalfExample
+        schema ^. #example @?= Nothing
+    , testCase "Different additionalProperties" $ do
+        result <- try @ErrorCall . evaluate $ toSchema (Proxy @AdditionalClash)
+        case result of
+          Left (ErrorCall message) ->
+            assertBool message $ "tagged-json: two positional constructor arguments both have different additionalProperties." `isPrefixOf` message
+          Right _ -> assertFailure "expected an additionalProperties clash"
+    , testCase "Same additionalProperties" $
+        toSchema (Proxy @SameAdditional) ^. #additionalProperties @?= Just (OpenApi.AdditionalPropertiesAllowed False)
+    ]
+
 positionalOneOfTests :: TestTree
 positionalOneOfTests =
   testGroup
@@ -586,6 +693,11 @@ definitionNames :: OpenApi.Definitions Schema -> [Text]
 definitionNames definitions = case toJSON definitions of
   Object o -> sort $ Key.toText <$> KeyMap.keys o
   _otherwise -> []
+
+definition :: Key.Key -> OpenApi.Definitions Schema -> Schema
+definition name definitions = case toJSON definitions of
+  Object o | Just value <- KeyMap.lookup name o, Success schema <- fromJSON value -> schema
+  _otherwise -> error $ "no definition " <> show name <> " in " <> show (definitionNames definitions)
 
 schemaNameClashTests :: TestTree
 schemaNameClashTests =

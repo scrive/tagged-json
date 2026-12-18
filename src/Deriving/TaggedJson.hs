@@ -554,7 +554,12 @@ constructorSchema opts key schema' =
     & #title ?~ constName
     & over #required (tagKeyStr :)
     & over #properties (HMSI.union $ HMSI.singleton tagKeyStr tagSchema)
+    & over #example (>>= taggedExample)
  where
+  -- The payload's example lacks the tag, so it wouldn't match this schema.
+  taggedExample = \case
+    Object o -> Just . Object $ KeyMap.insert key (String constName) o
+    _otherwise -> Nothing
   tagKeyStr :: Text
   tagKeyStr = Key.toText key
   constName :: Text
@@ -623,19 +628,50 @@ instance (GToSchema style a, GToSchema style b) => GToSchema style (a :*: b) whe
     schemaB <- genSchema @style @b proxy opts
     pure $ productSchema schemaA schemaB
 
--- | openapi3's '<>' keeps only the right-hand 'oneOf', dropping the left-hand alternatives.
+{- | Merge the schemas of two positional constructor arguments into one object schema.
+
+openapi3's '<>' keeps only the right-hand value of every 'Maybe' field, so
+fields that both sides set are combined here instead:
+
+* @allOf@ lists are concatenated;
+* @anyOf@ and @not@ of the left side move into an @allOf@ entry;
+* examples are merged when both are objects, and dropped otherwise, since
+  one argument's example lacks the other's properties;
+* @oneOf@, @items@ and differing @additionalProperties@ can't be combined
+  and are an error.
+-}
 productSchema :: Schema -> Schema -> Schema
 productSchema schemaA schemaB
-  | isJust (schemaA ^. #oneOf) && isJust (schemaB ^. #oneOf) =
-      error $
-        unlines
-          [ "tagged-json: two positional constructor arguments both have a oneOf schema."
-          , "  first:   " <> schemaTitle schemaA
-          , "  second:  " <> schemaTitle schemaB
-          , "Their properties are merged into one schema, which can hold only one oneOf."
-          ]
-  | otherwise = schemaA <> schemaB
+  | bothSet #oneOf = clash "a oneOf schema" "one oneOf"
+  | bothSet #items = clash "an items schema" "one items schema"
+  | bothSet #additionalProperties && schemaA ^. #additionalProperties /= schemaB ^. #additionalProperties =
+      clash "different additionalProperties" "one additionalProperties"
+  | otherwise =
+      (schemaA & #anyOf .~ Nothing & #not .~ Nothing & #allOf .~ Nothing) <> schemaB
+        & #allOf .~ nonEmpty (concat [fromMaybe [] (schemaA ^. #allOf), movedToAllOf #anyOf, movedToAllOf #not, fromMaybe [] (schemaB ^. #allOf)])
+        & #anyOf .~ (schemaB ^. #anyOf <|> schemaA ^. #anyOf)
+        & #not .~ (schemaB ^. #not <|> schemaA ^. #not)
+        & #example .~ mergedExample
  where
+  bothSet :: Lens' Schema (Maybe x) -> Bool
+  bothSet field = isJust (schemaA ^. field) && isJust (schemaB ^. field)
+  -- Only when the right side has one too: otherwise the left side's value is kept as it is.
+  movedToAllOf :: Lens' Schema (Maybe x) -> [OpenApi.Referenced Schema]
+  movedToAllOf field
+    | bothSet field = [OpenApi.Inline $ mempty & field .~ schemaA ^. field]
+    | otherwise = []
+  nonEmpty xs = if null xs then Nothing else Just xs
+  mergedExample = case (schemaA ^. #example, schemaB ^. #example) of
+    (Just (Object a), Just (Object b)) -> Just . Object $ a <> b
+    _otherwise -> Nothing
+  clash what canHold =
+    error $
+      unlines
+        [ "tagged-json: two positional constructor arguments both have " <> what <> "."
+        , "  first:   " <> schemaTitle schemaA
+        , "  second:  " <> schemaTitle schemaB
+        , "Their properties are merged into one schema, which can hold only " <> canHold <> "."
+        ]
   schemaTitle schema = maybe "(untitled schema)" show (schema ^. #title)
 
 instance GToSchema style U1 where
