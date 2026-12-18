@@ -35,6 +35,7 @@ allTests =
     , schemaNameClashTests
     , positionalOneOfTests
     , positionalMergeTests
+    , openApiValidatorTests
     , testCustomInstances
     , testOmitNothingFields
     , testOmittedField
@@ -667,6 +668,24 @@ positionalMergeTests =
     , testCase "Same additionalProperties" $
         toSchema (Proxy @SameAdditional) ^. #additionalProperties @?= Just (OpenApi.AdditionalPropertiesAllowed False)
     ]
+
+-- | openapi3's validator checks only the oneOf branches of a schema that has both properties and
+-- oneOf, so it rejects valid values of nested sums. If these tests fail, openapi3 got fixed:
+-- update the README and CHANGELOG notes.
+openApiValidatorTests :: TestTree
+openApiValidatorTests =
+  testGroup
+    "openapi3 validateToJSON"
+    [ testCase "Sum" $
+        OpenApi.validateToJSON (SumPair (MkPair 1 2)) @?= []
+    , testCase "Nested sum is rejected" $
+        assertRejected $ OpenApi.validateToJSON (SumNested (NestedPair1 (MkPair 1 2)))
+    , testCase "Sum next to another positional argument is rejected" $
+        assertRejected $ OpenApi.validateToJSON (SumAndProduct (NestedPair1 (MkPair 1 2)) (MkTriple 1 2 3))
+    ]
+ where
+  assertRejected errors =
+    assertBool (show errors) $ any ("Value not valid under any of 'oneOf' schemas" `isPrefixOf`) errors
 
 positionalOneOfTests :: TestTree
 positionalOneOfTests =

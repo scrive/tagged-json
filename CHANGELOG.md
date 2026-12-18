@@ -11,7 +11,9 @@
 * Declaring two different identically named schemas is now an error.
 * A schema's own `properties` are no longer copied into the branches of its `oneOf`, so a schema can
   have both `properties` and `oneOf`. Redoc 3 renders the schema's own properties before those of
-  the selected branch.
+  the selected branch. openapi3's `validateToJSON` checks only the `oneOf` branches, so it now
+  rejects values of nested sums and of sums next to other positional arguments, although they
+  match the schema.
 * OpenAPI specs can't be generated for constructors with two anonymous sum types, for example
   `data T = MkT SumA SumB`. Previously the first argument's `oneOf` was silently left out of the
   schema. The same applies to two positional arguments that both have `items`, or different

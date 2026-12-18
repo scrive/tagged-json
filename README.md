@@ -70,5 +70,10 @@ cabal run tagged-json-example
       schema <- declareSchema (Proxy @SumType)
       pure $ NamedSchema (Just "wrapper") (schema & #description ?~ "A wrapped sum")
   ```
+- openapi3's `validateToJSON`, and so servant-openapi3's `validateEveryToJSON`, reject valid JSON
+  of a sum constructor whose argument is another sum, and of a constructor with a sum next to other
+  positional arguments. Their schema has both `properties` and a `oneOf`, and openapi3's validator
+  checks only the `oneOf` branches, which don't list the other properties. The schema itself is
+  valid: in JSON Schema, a schema's `properties` and its `oneOf` both apply.
 - Be aware that the auto-generated OpenAPI schema names may cause conflicts. Use `schemaName` to
   disambiguate if necessary.
