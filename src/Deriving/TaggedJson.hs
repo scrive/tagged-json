@@ -484,10 +484,8 @@ declareBranchSchemas name schema = case (schema ^. #discriminator, schema ^. #on
       pure (Just (tag, branchName), OpenApi.Ref (OpenApi.Reference branchName))
     OpenApi.Inline branch ->
       error . unlines $
-        [ "tagged-json: a oneOf branch of " <> show name <> " has no tag, so it can't be named and mapped by the discriminator."
+        [ "tagged-json: a oneOf branch of " <> show name <> " has no tag: no " <> show (discriminator ^. #propertyName) <> " property with a single enum value, and no title."
         , "  branch: " <> TL.unpack (encodeToLazyText branch)
-        , "A branch's tag is its " <> show (discriminator ^. #propertyName) <> " property with a single enum value, or else its title."
-        , "Check that schemaCustomize keeps one of them."
         ]
     branch -> pure (Nothing, branch)
   branchSchemaName tag = name <> "." <> T.map schemaNameChar tag

@@ -7,7 +7,7 @@
 * Discriminated unions' variants are now named schemas, instead of inline schemas.
   A variant's schema is named `<type>.<tag>`, where characters other than ASCII letters, digits and
   `._-` in the tag become `_`. Two tags of one type that give the same name are an error, and so is
-  a branch that `schemaCustomize` left without a tag.
+  a `oneOf` branch without a tag.
 * Declaring two different identically named schemas is now an error.
 * A schema's own `properties` are no longer copied into the branches of its `oneOf`, so a schema can
   have both `properties` and `oneOf`. Redoc 3 renders the schema's own properties before those of
