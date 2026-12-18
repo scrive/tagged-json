@@ -1,6 +1,6 @@
 cabal-version:   3.0
 name:            tagged-json
-version:         0.1.0.0
+version:         1.0.0.0
 homepage:        https://github.com/scrive/tagged-json
 license:         BSD-3-Clause
 license-file:    LICENSE
